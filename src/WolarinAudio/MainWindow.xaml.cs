@@ -97,6 +97,15 @@ public partial class MainWindow : Window
         NotificationsCheckBox.IsChecked = _settings.ShowNotifications;
         CheckUpdatesOnStartupCheckBox.IsChecked = _settings.CheckUpdatesOnStartup;
 
+        // Microsoft Store manages MSIX updates & startup cleanly via Windows
+        if (StartupService.IsPackagedApp)
+        {
+            UpdateDivider.Visibility = Visibility.Collapsed;
+            CheckUpdatesOnStartupCheckBox.Visibility = Visibility.Collapsed;
+            UpdateRowPanel.Visibility = Visibility.Collapsed;
+            StartWithWindowsCheckBox.Click += (_, _) => StartupService.OpenWindowsStartupSettings();
+        }
+
         OutputIconCheckBox.IsChecked = _settings.ShowOutputIcon;
         InputIconCheckBox.IsChecked = _settings.ShowInputIcon;
         UseDeviceColorsCheckBox.IsChecked = _settings.UseDeviceColors;

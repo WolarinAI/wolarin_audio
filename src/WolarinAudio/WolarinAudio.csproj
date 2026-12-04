@@ -10,7 +10,7 @@
     <RootNamespace>WolarinAudio</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon Condition="Exists('Assets\WolarinAudio.ico')">Assets\WolarinAudio.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Product>Wolarin Audio</Product>
     <Company>Wolarin</Company>
     <Authors>Wolarin</Authors>

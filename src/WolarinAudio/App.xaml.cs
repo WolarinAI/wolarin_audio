@@ -172,7 +172,7 @@ public partial class App : System.Windows.Application
             return;
         }
 
-        if (_settings.CheckUpdatesOnStartup && !_isQa)
+        if (_settings.CheckUpdatesOnStartup && !_isQa && !StartupService.IsPackagedApp)
             _ = CheckUpdatesSilentlyAsync();
 
         if (forceShow || (!_settings.StartMinimized && !forceTray))

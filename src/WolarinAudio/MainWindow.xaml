@@ -635,7 +635,7 @@
                                 <CheckBox x:Name="ShowAppMixerCheckBox" Content="{DynamicResource StrShowAppMixerInFlyout}" Margin="0,7" />
                                 <Border Height="1" Background="{DynamicResource DividerBrush}" />
                                 <CheckBox x:Name="NotificationsCheckBox" Content="{DynamicResource StrShowNotifications}" Margin="0,7" />
-                                <Border Height="1" Background="{DynamicResource DividerBrush}" />
+                                <Border x:Name="UpdateDivider" Height="1" Background="{DynamicResource DividerBrush}" />
                                 <CheckBox x:Name="CheckUpdatesOnStartupCheckBox" Content="{DynamicResource StrCheckUpdatesOnStartup}" Margin="0,7" />
 
                                 <Grid Margin="0,10,0,0">
@@ -666,7 +666,7 @@
                                     <Button Grid.Row="1" Grid.Column="2" Content="{DynamicResource StrOsdPreview}" Margin="12,4,0,4"
                                             Padding="15,7" HorizontalAlignment="Left" Click="TestOsdClick" />
 
-                                    <StackPanel Grid.Row="2" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,10,0,0">
+                                    <StackPanel x:Name="UpdateRowPanel" Grid.Row="2" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,10,0,0">
                                         <Button x:Name="CheckUpdatesButton" Padding="15,7"
                                                 Content="{DynamicResource StrCheckUpdatesNow}" Click="CheckUpdatesClick" />
                                         <TextBlock x:Name="UpdateStatusText" Margin="14,0,0,0" VerticalAlignment="Center"

@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/WolarinAI/wolarin_audio/releases"><img src="https://img.shields.io/github/v/release/WolarinAI/wolarin_audio?style=flat-square&color=7F8EC9" alt="Release" /></a>
+  <a href="https://apps.microsoft.com/detail/9NKCRN1V0TMG"><img src="https://img.shields.io/badge/Microsoft%20Store-Wolarin%20Audio-5B7BFF?style=flat-square" alt="Microsoft Store" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%2011%20x64-2A3560?style=flat-square" alt="Windows 11 x64" />
   <img src="https://img.shields.io/badge/license-MIT-7BE3B8?style=flat-square" alt="MIT License" />
 </p>

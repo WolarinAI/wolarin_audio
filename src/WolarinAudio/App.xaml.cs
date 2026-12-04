@@ -15,6 +15,9 @@ public partial class App : System.Windows.Application
     private EventWaitHandle? _showEvent;
     private RegisteredWaitHandle? _showRegistration;
     private AudioDeviceService? _audio;
+    private AudioSessionService? _sessions;
+    private BluetoothBatteryService? _battery;
+    private VolumeGuardService? _volumeGuard;
     private TrayService? _tray;
     private HotkeyService? _hotkeys;
     private OsdWindow? _osd;
@@ -64,6 +67,9 @@ public partial class App : System.Windows.Application
 
         var store = new SettingsStore();
         _audio = new AudioDeviceService();
+        _sessions = new AudioSessionService();
+        _battery = new BluetoothBatteryService();
+        _volumeGuard = new VolumeGuardService();
         _settings = store.Load();
 
         if (_isQa)
@@ -72,16 +78,28 @@ public partial class App : System.Windows.Application
             _settings.StartWithWindows = false;
             _settings.ShowOutputIcon = false;
             _settings.ShowInputIcon = false;
+            _settings.CheckUpdatesOnStartup = false;
         }
 
         AppLocalization.Apply(_settings.Language);
-        ThemeManager.Apply(_settings.Theme);
+        ThemeManager.Apply(_settings.Theme, _settings.PreferredDarkTheme);
 
         _osd = new OsdWindow();
-        _tray = new TrayService(_audio, store, _settings, Dispatcher, _osd, ShowSettings, ExitApplication);
+        _tray = new TrayService(
+            _audio,
+            _sessions,
+            _battery,
+            _volumeGuard,
+            store,
+            _settings,
+            Dispatcher,
+            _osd,
+            ShowSettings,
+            ExitApplication);
 
         _window = new MainWindow(
             _audio,
+            _battery,
             store,
             _settings,
             (dir, id) => _tray.SelectDeviceById(dir, id, userInitiated: true),
@@ -90,10 +108,15 @@ public partial class App : System.Windows.Application
                 if (_audio.TryEnableDevice(id))
                     _window?.RefreshDevices(forceRefresh: true);
             },
+            profileId => _tray.ApplyProfile(profileId, userInitiated: true),
+            () => _tray.ActiveProfileId,
             pos =>
             {
                 var activeOut = _window?.OutputRows.FirstOrDefault(x => x.IsDefault);
                 var (vol, muted) = activeOut is not null ? _audio.GetDeviceVolume(activeOut.Id) : (0.72f, false);
+                var bat = activeOut is not null && _settings.ShowBluetoothBattery
+                    ? _battery.GetBatteryForDevice(activeOut.Name)
+                    : null;
                 _osd.ShowToast(
                     AppLocalization.T("OutputSwitched"),
                     activeOut?.DisplayName ?? "Wolarin Audio",
@@ -101,7 +124,8 @@ public partial class App : System.Windows.Application
                     activeOut?.ColorHex ?? "#7F8EC9",
                     (int)Math.Round(vol * 100f),
                     muted,
-                    pos);
+                    pos,
+                    bat);
             });
 
         _window.SettingsSaved += (_, _) => ApplySettings();
@@ -110,13 +134,25 @@ public partial class App : System.Windows.Application
         _tray.StateUpdated += () =>
         {
             if (_window?.IsVisible == true)
+            {
                 _window.RefreshDevices(forceRefresh: false);
+                _window.SyncActiveProfile(_tray.ActiveProfileId);
+            }
         };
 
         _hotkeys = new HotkeyService(_window);
         _hotkeys.OutputRequested += (_, _) => _tray.SwitchNext(AudioDirection.Output);
         _hotkeys.InputRequested += (_, _) => _tray.SwitchNext(AudioDirection.Input);
+        _hotkeys.MicMuteRequested += (_, _) => _tray.ToggleMicMuteGlobal();
         _hotkeys.DeviceRequested += (_, target) => _tray.SelectDeviceById(target.Direction, target.DeviceId, userInitiated: true);
+        _hotkeys.ProfileRequested += (_, profileId) => _tray.ApplyProfile(profileId, userInitiated: true);
+
+        ThemeManager.StartSystemThemeWatch(() => Dispatcher.BeginInvoke(() =>
+        {
+            if (_settings is null) return;
+            ThemeManager.Apply(_settings.Theme, _settings.PreferredDarkTheme, _window, _tray?.FlyoutWindow);
+            _window?.RefreshLocalization();
+        }));
 
         ApplySettings();
 
@@ -136,15 +172,26 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        if (_settings.CheckUpdatesOnStartup && !_isQa)
+            _ = CheckUpdatesSilentlyAsync();
+
         if (forceShow || (!_settings.StartMinimized && !forceTray))
             ShowSettings();
+    }
+
+    private async Task CheckUpdatesSilentlyAsync()
+    {
+        await Task.Delay(3500);
+        var result = await UpdateService.CheckLatestAsync();
+        if (result.Success && result.IsUpdateAvailable)
+            _ = Dispatcher.BeginInvoke(() => _window?.ShowUpdateAvailable(result));
     }
 
     private void ApplySettings()
     {
         if (_settings is null) return;
         AppLocalization.Apply(_settings.Language);
-        ThemeManager.Apply(_settings.Theme, _window, _tray?.FlyoutWindow);
+        ThemeManager.Apply(_settings.Theme, _settings.PreferredDarkTheme, _window, _tray?.FlyoutWindow);
         _tray?.ApplySettings(_settings);
         var failures = _hotkeys?.Register(_settings) ?? [];
         if (!_isQa)
@@ -157,6 +204,7 @@ public partial class App : System.Windows.Application
     {
         if (_window is null) return;
         _window.RefreshDevices(forceRefresh: false);
+        _window.SyncActiveProfile(_tray?.ActiveProfileId);
         _window.Show();
         if (_window.WindowState == WindowState.Minimized)
             _window.WindowState = WindowState.Normal;
@@ -168,11 +216,14 @@ public partial class App : System.Windows.Application
 
     private void ExitApplication()
     {
+        ThemeManager.StopSystemThemeWatch();
         _tray?.Dispose();
         _hotkeys?.Dispose();
         _osd?.Close();
         _window?.AllowClose();
         _window?.Close();
+        _volumeGuard?.Dispose();
+        _sessions?.Dispose();
         _audio?.Dispose();
         _showRegistration?.Unregister(null);
         _showEvent?.Dispose();
@@ -184,43 +235,94 @@ public partial class App : System.Windows.Application
     private async Task RunQaPreviewAsync(string outDir)
     {
         Directory.CreateDirectory(outDir);
-        if (_window is null || _tray is null || _osd is null) return;
+        if (_window is null || _tray is null || _osd is null || _settings is null) return;
 
-        // Render clean Wolarin Dark screenshots for GitHub README & visual QA
-        ThemeManager.Apply("dark", _window, _tray.FlyoutWindow);
+        // Seed transient in-memory demo profiles ONLY for QA visual preview if user hasn't created any yet (never saved to disk)
+        var seededProfiles = false;
+        if (_settings.Profiles.Count == 0)
+        {
+            seededProfiles = true;
+            _window.RefreshDevices(forceRefresh: true);
+            var activeOutRow = _window.OutputRows.FirstOrDefault(x => x.IsDefault) ?? _window.OutputRows.FirstOrDefault();
+            var altOutRow = _window.OutputRows.FirstOrDefault(x => !ReferenceEquals(x, activeOutRow)) ?? activeOutRow;
+            var activeInRow = _window.InputRows.FirstOrDefault(x => x.IsDefault) ?? _window.InputRows.FirstOrDefault();
+
+            _settings.Profiles.Add(new AudioProfile
+            {
+                Id = "qa-gaming",
+                Name = "Игры",
+                ColorHex = "#8B78FF",
+                OutputDeviceId = activeOutRow?.Id,
+                OutputVolumePercent = 75,
+                InputDeviceId = activeInRow?.Id,
+                InputVolumePercent = 85,
+                MuteInput = false,
+                Hotkey = "Ctrl+Alt+1",
+                TriggerProcesses = "cs2, dota2",
+                AutoActivateOnProcess = true
+            });
+            _settings.Profiles.Add(new AudioProfile
+            {
+                Id = "qa-cinema",
+                Name = "Кино и музыка",
+                ColorHex = "#5BE3C2",
+                OutputDeviceId = altOutRow?.Id,
+                OutputVolumePercent = 55,
+                MuteInput = true,
+                Hotkey = "Ctrl+Alt+2",
+                AutoActivateOnProcess = false
+            });
+        }
+
+        // 1. Wolarin Dark — Outputs tab
+        ThemeManager.Apply("dark", "dark", _window, _tray.FlyoutWindow);
         ShowSettings();
+        _window.SelectNavTab(0);
         await Task.Delay(350);
         CaptureVisual(_window, Path.Combine(outDir, "wolarin-outputs.png"), lightBg: false);
 
+        // 2. Wolarin Dark — Profiles tab
         _window.SelectNavTab(2);
-        await Task.Delay(250);
+        await Task.Delay(260);
+        CaptureVisual(_window, Path.Combine(outDir, "wolarin-profiles.png"), lightBg: false);
+
+        // 3. Wolarin Dark — Settings tab
+        _window.SelectNavTab(3);
+        await Task.Delay(260);
         CaptureVisual(_window, Path.Combine(outDir, "wolarin-settings.png"), lightBg: false);
 
-        // Also capture Aurora theme preview!
-        ThemeManager.Apply("aurora", _window, _tray.FlyoutWindow);
+        // 4. Aurora theme preview
+        ThemeManager.Apply("aurora", "aurora", _window, _tray.FlyoutWindow);
         _window.SelectNavTab(0);
-        await Task.Delay(250);
+        await Task.Delay(260);
         CaptureVisual(_window, Path.Combine(outDir, "wolarin-aurora.png"), lightBg: false);
 
-        ThemeManager.Apply("dark", _window, _tray.FlyoutWindow);
+        // 5. Glass Control Center Flyout (with Quick Profiles, VU-Meter & expanded App Mixer)
+        ThemeManager.Apply("dark", "dark", _window, _tray.FlyoutWindow);
         _window.Hide();
 
         _tray.FlyoutWindow.ShowAtCursor(AudioDirection.Output);
-        await Task.Delay(300);
+        _tray.FlyoutWindow.SetMixerExpandedForPreview(true);
+        await Task.Delay(340);
         CaptureVisual(_tray.FlyoutWindow, Path.Combine(outDir, "wolarin-flyout.png"), lightBg: false);
         _tray.FlyoutWindow.HideFlyout();
 
+        // 6. Glass OSD capsule with Bluetooth battery pill
         var activeOut = _window.OutputRows.FirstOrDefault(x => x.IsDefault);
         _osd.ShowToast(
             AppLocalization.T("OutputSwitched"),
-            activeOut?.DisplayName ?? "Наушники (realme Buds Air7 Pro)",
+            activeOut?.DisplayName ?? "Наушники (Redmi Buds 6)",
             activeOut?.ResolvedGlyph ?? DeviceGlyph.Earbuds,
             activeOut?.ColorHex ?? "#8B78FF",
             68,
             false,
-            "Bottom");
+            "Bottom",
+            batteryPercent: activeOut?.BatteryPercent ?? 90);
         await Task.Delay(300);
         CaptureVisual(_osd, Path.Combine(outDir, "wolarin-osd.png"), lightBg: false);
+
+        if (seededProfiles)
+            _settings.Profiles.Clear();
     }
 
     private static void CaptureVisual(Window window, string outputPath, bool lightBg)

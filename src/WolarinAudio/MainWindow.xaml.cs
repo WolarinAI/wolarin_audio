@@ -3,7 +3,9 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using WolarinAudio.Services;
 using AppLocalization = WolarinAudio.Services.Localization;
@@ -14,38 +16,52 @@ namespace WolarinAudio;
 public partial class MainWindow : Window
 {
     private readonly AudioDeviceService _audio;
+    private readonly BluetoothBatteryService _battery;
     private readonly SettingsStore _store;
     private readonly AppSettings _settings;
     private readonly Action<AudioDirection, string> _quickSelect;
     private readonly Action<AudioDirection, string> _enableDevice;
+    private readonly Action<string> _applyProfile;
+    private readonly Func<string?> _getActiveProfileId;
     private readonly Action<string> _previewOsd;
 
     private bool _allowClose;
     private bool _initializing = true;
     private string _outputHotkeyValue = "";
     private string _inputHotkeyValue = "";
+    private string _micMuteHotkeyValue = "";
+    private string? _latestUpdateUrl;
+    private System.Windows.Point _dragStartPoint;
+    private DeviceRow? _dragSourceRow;
 
     public DeviceRows OutputRows { get; } = [];
     public DeviceRows InputRows { get; } = [];
+    public ProfileRows ProfileRows { get; } = [];
 
     public event EventHandler? SettingsSaved;
     public event EventHandler? HideRequested;
 
     public MainWindow(
         AudioDeviceService audio,
+        BluetoothBatteryService battery,
         SettingsStore store,
         AppSettings settings,
         Action<AudioDirection, string> quickSelect,
         Action<AudioDirection, string> enableDevice,
+        Action<string> applyProfile,
+        Func<string?> getActiveProfileId,
         Action<string> previewOsd)
     {
         InitializeComponent();
         DataContext = this;
         _audio = audio;
+        _battery = battery;
         _store = store;
         _settings = settings;
         _quickSelect = quickSelect;
         _enableDevice = enableDevice;
+        _applyProfile = applyProfile;
+        _getActiveProfileId = getActiveProfileId;
         _previewOsd = previewOsd;
 
         SourceInitialized += (_, _) => ThemeManager.ApplyGlassBackdrop(this, preferAcrylic: false, stripSystemMenu: true);
@@ -61,8 +77,11 @@ public partial class MainWindow : Window
     {
         SelectByTag(LanguageComboBox, _settings.Language);
         SelectByTag(ThemeComboBox, _settings.Theme);
+        SelectByTag(PreferredDarkThemeComboBox, _settings.PreferredDarkTheme);
         SelectByTag(IconStyleComboBox, _settings.TrayIconStyle);
         SelectByTag(OsdPositionComboBox, _settings.OsdPosition);
+        SelectByTag(VolumeStepComboBox, _settings.VolumeStepPercent.ToString());
+        UpdatePreferredDarkVisibility();
 
         StartMinimizedCheckBox.IsChecked = _settings.StartMinimized;
         StartWithWindowsCheckBox.IsChecked = _settings.StartWithWindows;
@@ -70,19 +89,28 @@ public partial class MainWindow : Window
         SwitchCommunicationsCheckBox.IsChecked = _settings.SwitchCommunicationsRole;
         RememberVolumeCheckBox.IsChecked = _settings.RememberDeviceVolume;
         AutoSwitchEnabledCheckBox.IsChecked = _settings.AutoSwitchEnabled;
+        AutoProfilesEnabledCheckBox.IsChecked = _settings.AutoProfilesEnabled;
         MiddleClickMuteCheckBox.IsChecked = _settings.MiddleClickMute;
+        ShowBluetoothBatteryCheckBox.IsChecked = _settings.ShowBluetoothBattery;
+        ShowVuMeterCheckBox.IsChecked = _settings.ShowVuMeter;
+        ShowAppMixerCheckBox.IsChecked = _settings.ShowAppMixerInFlyout;
         NotificationsCheckBox.IsChecked = _settings.ShowNotifications;
+        CheckUpdatesOnStartupCheckBox.IsChecked = _settings.CheckUpdatesOnStartup;
+
         OutputIconCheckBox.IsChecked = _settings.ShowOutputIcon;
         InputIconCheckBox.IsChecked = _settings.ShowInputIcon;
         UseDeviceColorsCheckBox.IsChecked = _settings.UseDeviceColors;
 
         _outputHotkeyValue = _settings.OutputHotkey ?? "";
         _inputHotkeyValue = _settings.InputHotkey ?? "";
+        _micMuteHotkeyValue = _settings.MicMuteHotkey ?? "";
         RefreshHotkeyBoxDisplays();
     }
 
     public void RefreshDevices(bool forceRefresh = false)
     {
+        if (forceRefresh) _battery.Invalidate();
+
         var includeInactiveOutputs = ShowInactiveOutputsCheck.IsChecked == true;
         var includeInactiveInputs = ShowInactiveInputsCheck.IsChecked == true;
 
@@ -90,15 +118,63 @@ public partial class MainWindow : Window
             OutputRows,
             AudioDirection.Output,
             _audio.GetDevicesWithPreferences(AudioDirection.Output, _settings.OutputDevices, includeInactiveOutputs, forceRefresh),
-            _settings.OutputDevices);
+            _settings.OutputDevices,
+            forceRefresh);
 
         MergeRows(
             InputRows,
             AudioDirection.Input,
             _audio.GetDevicesWithPreferences(AudioDirection.Input, _settings.InputDevices, includeInactiveInputs, forceRefresh),
-            _settings.InputDevices);
+            _settings.InputDevices,
+            forceRefresh);
 
+        RefreshProfilesFromSettings();
         UpdateActiveHeaderPill();
+    }
+
+    public void RefreshProfilesFromSettings()
+    {
+        var activeProfileId = _getActiveProfileId();
+        ProfileRows.Clear();
+        foreach (var model in _settings.Profiles)
+        {
+            var row = new ProfileRow
+            {
+                Id = model.Id,
+                Name = model.Name,
+                ColorHex = model.ColorHex,
+                OutputDeviceId = model.OutputDeviceId,
+                OutputVolumePercent = model.OutputVolumePercent,
+                InputDeviceId = model.InputDeviceId,
+                InputVolumePercent = model.InputVolumePercent,
+                MuteInput = model.MuteInput,
+                Hotkey = model.Hotkey,
+                TriggerProcesses = model.TriggerProcesses,
+                AutoActivateOnProcess = model.AutoActivateOnProcess,
+                IsActive = string.Equals(model.Id, activeProfileId, StringComparison.OrdinalIgnoreCase)
+            };
+            UpdateProfileSummary(row);
+            ProfileRows.Add(row);
+        }
+
+        UpdateEmptyProfilesVisibility();
+    }
+
+    public void SyncActiveProfile(string? activeProfileId)
+    {
+        foreach (var row in ProfileRows)
+            row.IsActive = string.Equals(row.Id, activeProfileId, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void ShowUpdateAvailable(UpdateCheckResult result)
+    {
+        if (!result.IsUpdateAvailable) return;
+        _latestUpdateUrl = result.ReleaseUrl;
+        var msg = string.Format(AppLocalization.T("UpdateAvailable"), result.LatestTag);
+        UpdatePillText.Text = msg;
+        UpdatePillButton.Visibility = Visibility.Visible;
+        UpdateStatusText.Text = msg;
+        UpdateStatusText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessBrush");
     }
 
     private void UpdateActiveHeaderPill()
@@ -109,11 +185,12 @@ public partial class MainWindow : Window
             : AppLocalization.T("Running");
     }
 
-    private static void MergeRows(
+    private void MergeRows(
         DeviceRows rows,
         AudioDirection direction,
         IReadOnlyList<AudioDeviceInfo> devices,
-        List<DevicePreference> preferences)
+        List<DevicePreference> preferences,
+        bool forceBatteryRefresh)
     {
         var existingRows = rows.ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
         var prefById = preferences.ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
@@ -123,12 +200,16 @@ public partial class MainWindow : Window
         {
             var device = devices[index];
             prefById.TryGetValue(device.Id, out var pref);
+            var battery = device.IsActive && _settings.ShowBluetoothBattery
+                ? _battery.GetBatteryForDevice(device.Name, forceBatteryRefresh)
+                : null;
 
             if (existingRows.TryGetValue(device.Id, out var row))
             {
                 row.Name = device.Name;
                 row.State = device.State;
                 row.IsDefault = device.IsDefault;
+                row.BatteryPercent = battery;
                 if (pref?.SavedVolumePercent is int v)
                     row.SavedVolumePercent = v;
                 rows.Add(row);
@@ -148,10 +229,54 @@ public partial class MainWindow : Window
                     IconGlyph = pref?.IconGlyph ?? nameof(DeviceGlyph.Auto),
                     DirectHotkey = pref?.DirectHotkey ?? "",
                     AutoSwitchOnConnect = pref?.AutoSwitchOnConnect ?? false,
-                    SavedVolumePercent = pref?.SavedVolumePercent
+                    SavedVolumePercent = pref?.SavedVolumePercent,
+                    MaxVolumePercent = pref?.MaxVolumePercent,
+                    LockedVolumePercent = pref?.LockedVolumePercent,
+                    BatteryPercent = battery
                 });
             }
         }
+    }
+
+    private void UpdateProfileSummary(ProfileRow row)
+    {
+        row.OutputSummary = FormatProfileEndpoint(row.OutputDeviceId, row.OutputVolumePercent, OutputRows, _settings.OutputDevices);
+        row.InputSummary = FormatProfileEndpoint(row.InputDeviceId, row.InputVolumePercent, InputRows, _settings.InputDevices);
+    }
+
+    private static string FormatProfileEndpoint(
+        string? deviceId,
+        int? volumePercent,
+        DeviceRows liveRows,
+        List<DevicePreference> fallbackPrefs)
+    {
+        string? devName = null;
+        if (!string.IsNullOrWhiteSpace(deviceId))
+        {
+            devName = liveRows.FirstOrDefault(x => string.Equals(x.Id, deviceId, StringComparison.OrdinalIgnoreCase))?.DisplayName
+                ?? fallbackPrefs.FirstOrDefault(x => string.Equals(x.Id, deviceId, StringComparison.OrdinalIgnoreCase))?.DisplayName
+                ?? AppLocalization.T("StatusOffline");
+        }
+
+        if (devName is not null && volumePercent is int v1)
+            return $"{devName} ({v1}%)";
+        if (devName is not null)
+            return devName;
+        if (volumePercent is int v2)
+            return $"{v2}%";
+        return AppLocalization.T("ProfileDontChange");
+    }
+
+    private void UpdateEmptyProfilesVisibility() =>
+        EmptyProfilesCard.Visibility = ProfileRows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    private void PersistProfilesImmediate()
+    {
+        _settings.Profiles = ProfileRows.Select(p => p.ToModel()).ToList();
+        _store.Save(_settings);
+        SettingsSaved?.Invoke(this, EventArgs.Empty);
+        UpdateEmptyProfilesVisibility();
+        SaveStatusText.Text = AppLocalization.T("SettingsSaved");
     }
 
     private void SaveClick(object sender, RoutedEventArgs e)
@@ -165,11 +290,15 @@ public partial class MainWindow : Window
 
         _settings.Language = SelectedTag(LanguageComboBox, "ru");
         _settings.Theme = SelectedTag(ThemeComboBox, "dark");
+        _settings.PreferredDarkTheme = SelectedTag(PreferredDarkThemeComboBox, "dark");
         _settings.TrayIconStyle = SelectedTag(IconStyleComboBox, nameof(TrayIconStyle.WolarinGlass));
         _settings.OsdPosition = SelectedTag(OsdPositionComboBox, "Bottom");
+        _settings.VolumeStepPercent = int.TryParse(SelectedTag(VolumeStepComboBox, "4"), out var step)
+            ? Math.Clamp(step, 1, 20)
+            : 4;
 
         AppLocalization.Apply(_settings.Language);
-        ThemeManager.Apply(_settings.Theme, this);
+        ThemeManager.Apply(_settings.Theme, _settings.PreferredDarkTheme, this);
 
         _settings.StartMinimized = StartMinimizedCheckBox.IsChecked == true;
         _settings.StartWithWindows = StartWithWindowsCheckBox.IsChecked == true;
@@ -177,20 +306,30 @@ public partial class MainWindow : Window
         _settings.SwitchCommunicationsRole = SwitchCommunicationsCheckBox.IsChecked == true;
         _settings.RememberDeviceVolume = RememberVolumeCheckBox.IsChecked == true;
         _settings.AutoSwitchEnabled = AutoSwitchEnabledCheckBox.IsChecked == true;
+        _settings.AutoProfilesEnabled = AutoProfilesEnabledCheckBox.IsChecked == true;
         _settings.MiddleClickMute = MiddleClickMuteCheckBox.IsChecked == true;
+        _settings.ShowBluetoothBattery = ShowBluetoothBatteryCheckBox.IsChecked == true;
+        _settings.ShowVuMeter = ShowVuMeterCheckBox.IsChecked == true;
+        _settings.ShowAppMixerInFlyout = ShowAppMixerCheckBox.IsChecked == true;
         _settings.ShowNotifications = NotificationsCheckBox.IsChecked == true;
+        _settings.CheckUpdatesOnStartup = CheckUpdatesOnStartupCheckBox.IsChecked == true;
         _settings.UseGlassOsd = true;
+
         _settings.ShowOutputIcon = OutputIconCheckBox.IsChecked == true;
         _settings.ShowInputIcon = InputIconCheckBox.IsChecked == true;
         _settings.UseDeviceColors = UseDeviceColorsCheckBox.IsChecked == true;
+
         _settings.OutputHotkey = _outputHotkeyValue.Trim();
         _settings.InputHotkey = _inputHotkeyValue.Trim();
+        _settings.MicMuteHotkey = _micMuteHotkeyValue.Trim();
 
         _settings.OutputDevices = OutputRows.Select(ToPreference).ToList();
         _settings.InputDevices = InputRows.Select(ToPreference).ToList();
+        _settings.Profiles = ProfileRows.Select(p => p.ToModel()).ToList();
 
         _store.Save(_settings);
         SettingsSaved?.Invoke(this, EventArgs.Empty);
+        RefreshDevices(forceRefresh: false);
         SaveStatusText.Text = AppLocalization.T("SettingsSaved");
     }
 
@@ -204,17 +343,21 @@ public partial class MainWindow : Window
         IconGlyph = row.IconGlyph,
         DirectHotkey = row.DirectHotkey,
         AutoSwitchOnConnect = row.AutoSwitchOnConnect,
-        SavedVolumePercent = row.SavedVolumePercent
+        SavedVolumePercent = row.SavedVolumePercent,
+        MaxVolumePercent = row.MaxVolumePercent,
+        LockedVolumePercent = row.LockedVolumePercent
     };
 
     public void SelectNavTab(int index)
     {
         NavOutputs.IsChecked = index == 0;
         NavInputs.IsChecked = index == 1;
-        NavSettings.IsChecked = index == 2;
+        NavProfiles.IsChecked = index == 2;
+        NavSettings.IsChecked = index == 3;
         OutputsPanel.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
         InputsPanel.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
-        SettingsPanel.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+        ProfilesPanel.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPanel.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void NavChanged(object sender, RoutedEventArgs e)
@@ -222,6 +365,7 @@ public partial class MainWindow : Window
         if (!IsLoaded) return;
         OutputsPanel.Visibility = NavOutputs.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         InputsPanel.Visibility = NavInputs.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        ProfilesPanel.Visibility = NavProfiles.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         SettingsPanel.Visibility = NavSettings.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -236,9 +380,18 @@ public partial class MainWindow : Window
     private void ThemeSelectionChanged(object sender, WpfControls.SelectionChangedEventArgs e)
     {
         if (_initializing) return;
-        ThemeManager.Apply(SelectedTag(ThemeComboBox, "dark"), this);
+        UpdatePreferredDarkVisibility();
+        ThemeManager.Apply(SelectedTag(ThemeComboBox, "dark"), SelectedTag(PreferredDarkThemeComboBox, "dark"), this);
         RefreshLocalization();
         SaveStatusText.Text = AppLocalization.T("PreviewChanged");
+    }
+
+    private void UpdatePreferredDarkVisibility()
+    {
+        var isAuto = string.Equals(SelectedTag(ThemeComboBox, "dark"), "auto", StringComparison.OrdinalIgnoreCase);
+        var vis = isAuto ? Visibility.Visible : Visibility.Collapsed;
+        PreferredDarkLabel.Visibility = vis;
+        PreferredDarkThemeComboBox.Visibility = vis;
     }
 
     private void IconStyleSelectionChanged(object sender, WpfControls.SelectionChangedEventArgs e)
@@ -276,6 +429,87 @@ public partial class MainWindow : Window
         img.Freeze();
         return img;
     }
+
+    // ── Drag-and-Drop Card Reordering ──────────────────────────────────────────
+
+    private void DeviceCardPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (IsInsideInteractiveControl(e.OriginalSource as DependencyObject))
+        {
+            _dragSourceRow = null;
+            return;
+        }
+
+        _dragStartPoint = e.GetPosition(this);
+        _dragSourceRow = (sender as FrameworkElement)?.DataContext as DeviceRow;
+    }
+
+    private void DeviceCardMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _dragSourceRow is null) return;
+
+        var pos = e.GetPosition(this);
+        if (Math.Abs(pos.X - _dragStartPoint.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(pos.Y - _dragStartPoint.Y) < SystemParameters.MinimumVerticalDragDistance)
+            return;
+
+        var dragged = _dragSourceRow;
+        _dragSourceRow = null;
+        if (sender is DependencyObject dep)
+        {
+            var data = new System.Windows.DataObject("WolarinDeviceRow", dragged);
+            DragDrop.DoDragDrop(dep, data, System.Windows.DragDropEffects.Move);
+        }
+    }
+
+    private void DeviceCardDragOver(object sender, System.Windows.DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent("WolarinDeviceRow") &&
+            e.Data.GetData("WolarinDeviceRow") is DeviceRow src &&
+            (sender as FrameworkElement)?.DataContext is DeviceRow dst &&
+            src.Direction == dst.Direction)
+        {
+            e.Effects = System.Windows.DragDropEffects.Move;
+        }
+        else
+        {
+            e.Effects = System.Windows.DragDropEffects.None;
+        }
+        e.Handled = true;
+    }
+
+    private void DeviceCardDrop(object sender, System.Windows.DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent("WolarinDeviceRow") ||
+            e.Data.GetData("WolarinDeviceRow") is not DeviceRow src ||
+            (sender as FrameworkElement)?.DataContext is not DeviceRow dst ||
+            ReferenceEquals(src, dst) ||
+            src.Direction != dst.Direction)
+            return;
+
+        var rows = src.Direction == AudioDirection.Output ? OutputRows : InputRows;
+        var oldIdx = rows.IndexOf(src);
+        var newIdx = rows.IndexOf(dst);
+        if (oldIdx >= 0 && newIdx >= 0 && oldIdx != newIdx)
+        {
+            rows.Move(oldIdx, newIdx);
+            SaveStatusText.Text = AppLocalization.T("ColorChanged");
+        }
+        e.Handled = true;
+    }
+
+    private static bool IsInsideInteractiveControl(DependencyObject? dep)
+    {
+        while (dep is not null)
+        {
+            if (dep is System.Windows.Controls.Primitives.ButtonBase or WpfControls.TextBox or WpfControls.ComboBox or WpfControls.Slider)
+                return true;
+            dep = VisualTreeHelper.GetParent(dep);
+        }
+        return false;
+    }
+
+    // ── Device Actions ─────────────────────────────────────────────────────────
 
     private void EditDeviceClick(object sender, RoutedEventArgs e)
     {
@@ -329,20 +563,104 @@ public partial class MainWindow : Window
         SaveStatusText.Text = AppLocalization.T("ColorChanged");
     }
 
+    // ── Profile Actions ────────────────────────────────────────────────────────
+
+    private void AddProfileClick(object sender, RoutedEventArgs e)
+    {
+        var draft = new ProfileRow
+        {
+            ColorHex = DeviceColorPalette.ForIndex(ProfileRows.Count + 1)
+        };
+        var dialog = new ProfileEditWindow(draft, OutputRows.ToList(), InputRows.ToList()) { Owner = this };
+        if (dialog.ShowDialog() == true)
+        {
+            UpdateProfileSummary(draft);
+            ProfileRows.Add(draft);
+            PersistProfilesImmediate();
+        }
+    }
+
+    private void EditProfileClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ProfileRow row) return;
+        var dialog = new ProfileEditWindow(row, OutputRows.ToList(), InputRows.ToList()) { Owner = this };
+        if (dialog.ShowDialog() == true)
+        {
+            UpdateProfileSummary(row);
+            PersistProfilesImmediate();
+        }
+    }
+
+    private void DeleteProfileClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ProfileRow row) return;
+        ProfileRows.Remove(row);
+        PersistProfilesImmediate();
+    }
+
+    private void ApplyProfileClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ProfileRow row) return;
+        _applyProfile(row.Id);
+        SyncActiveProfile(_getActiveProfileId());
+    }
+
+    // ── Updates & Links ────────────────────────────────────────────────────────
+
+    private async void CheckUpdatesClick(object sender, RoutedEventArgs e)
+    {
+        CheckUpdatesButton.IsEnabled = false;
+        UpdateStatusText.Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush");
+        UpdateStatusText.Text = AppLocalization.T("UpdateChecking");
+        try
+        {
+            var result = await UpdateService.CheckLatestAsync();
+            if (!result.Success)
+            {
+                UpdateStatusText.Text = AppLocalization.T("UpdateCheckFailed");
+                UpdateStatusText.Foreground = (System.Windows.Media.Brush)FindResource("ErrorBrush");
+            }
+            else if (result.IsUpdateAvailable)
+            {
+                ShowUpdateAvailable(result);
+            }
+            else
+            {
+                UpdateStatusText.Text = string.Format(AppLocalization.T("UpdateUpToDate"), result.CurrentVersion);
+                UpdateStatusText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessBrush");
+            }
+        }
+        finally
+        {
+            CheckUpdatesButton.IsEnabled = true;
+        }
+    }
+
+    private void OpenUpdateReleaseClick(object sender, RoutedEventArgs e)
+    {
+        OpenUrl(_latestUpdateUrl ?? "https://github.com/WolarinAI/wolarin_audio/releases");
+    }
+
+    private void OpenWolarinSiteClick(object sender, RoutedEventArgs e) => OpenUrl("https://wolarin.com");
+
+    private static void OpenUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch { }
+    }
+
+    // ── Misc Window Controls ───────────────────────────────────────────────────
+
     private void ShowInactiveChanged(object sender, RoutedEventArgs e) => RefreshDevices(forceRefresh: true);
     private void RefreshClick(object sender, RoutedEventArgs e) => RefreshDevices(forceRefresh: true);
     private void HideClick(object sender, RoutedEventArgs e) => HideRequested?.Invoke(this, EventArgs.Empty);
     private void MinimizeWindowClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void TestOsdClick(object sender, RoutedEventArgs e) => _previewOsd(SelectedTag(OsdPositionComboBox, "Bottom"));
 
-    private void OpenWolarinSiteClick(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo("https://wolarin.com") { UseShellExecute = true });
-        }
-        catch { }
-    }
+    // ── Global Hotkey Recording ────────────────────────────────────────────────
 
     private void GlobalHotkeyGotFocus(object sender, RoutedEventArgs e)
     {
@@ -363,11 +681,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        var isOutput = ReferenceEquals(tb, OutputHotkeyTextBox);
         if (e.Key == Key.Back || e.Key == Key.Delete)
         {
-            if (isOutput) _outputHotkeyValue = "";
-            else _inputHotkeyValue = "";
+            SetHotkeyValue(tb, "");
             RefreshHotkeyBoxDisplays();
             SaveStatusText.Text = AppLocalization.T("ColorChanged");
             Keyboard.ClearFocus();
@@ -376,12 +692,18 @@ public partial class MainWindow : Window
 
         if (HotkeyService.TryFormatKeyEvent(e, out var formatted))
         {
-            if (isOutput) _outputHotkeyValue = formatted;
-            else _inputHotkeyValue = formatted;
+            SetHotkeyValue(tb, formatted);
             RefreshHotkeyBoxDisplays();
             SaveStatusText.Text = AppLocalization.T("ColorChanged");
             Keyboard.ClearFocus();
         }
+    }
+
+    private void SetHotkeyValue(WpfControls.TextBox tb, string value)
+    {
+        if (ReferenceEquals(tb, OutputHotkeyTextBox)) _outputHotkeyValue = value;
+        else if (ReferenceEquals(tb, InputHotkeyTextBox)) _inputHotkeyValue = value;
+        else if (ReferenceEquals(tb, MicMuteHotkeyTextBox)) _micMuteHotkeyValue = value;
     }
 
     private void ClearGlobalHotkeyClick(object sender, RoutedEventArgs e)
@@ -389,8 +711,11 @@ public partial class MainWindow : Window
         var tag = (sender as FrameworkElement)?.Tag?.ToString();
         if (string.Equals(tag, "Output", StringComparison.OrdinalIgnoreCase))
             _outputHotkeyValue = "";
-        else
+        else if (string.Equals(tag, "Input", StringComparison.OrdinalIgnoreCase))
             _inputHotkeyValue = "";
+        else if (string.Equals(tag, "MicMute", StringComparison.OrdinalIgnoreCase))
+            _micMuteHotkeyValue = "";
+
         RefreshHotkeyBoxDisplays();
         SaveStatusText.Text = AppLocalization.T("ColorChanged");
     }
@@ -403,6 +728,9 @@ public partial class MainWindow : Window
         InputHotkeyTextBox.Text = string.IsNullOrWhiteSpace(_inputHotkeyValue)
             ? AppLocalization.T("HotkeyNone")
             : _inputHotkeyValue;
+        MicMuteHotkeyTextBox.Text = string.IsNullOrWhiteSpace(_micMuteHotkeyValue)
+            ? AppLocalization.T("HotkeyNone")
+            : _micMuteHotkeyValue;
     }
 
     public void SetHotkeyStatus(IReadOnlyList<string> failures) =>
@@ -412,6 +740,7 @@ public partial class MainWindow : Window
     {
         foreach (var row in OutputRows) row.RefreshLocalization();
         foreach (var row in InputRows) row.RefreshLocalization();
+        foreach (var prof in ProfileRows) UpdateProfileSummary(prof);
         RefreshHotkeyBoxDisplays();
         UpdateActiveHeaderPill();
     }
@@ -424,7 +753,8 @@ public partial class MainWindow : Window
             comboBox.SelectedItem = item;
             return;
         }
-        comboBox.SelectedIndex = 0;
+        if (comboBox.Items.Count > 0)
+            comboBox.SelectedIndex = 0;
     }
 
     private static string SelectedTag(WpfControls.ComboBox comboBox, string fallback) =>

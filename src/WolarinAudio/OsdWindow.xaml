@@ -8,7 +8,7 @@
         ShowActivated="False" Topmost="True"
         IsHitTestVisible="False" Background="Transparent">
     <Grid Margin="18">
-        <Border x:Name="PillBorder" MinWidth="276" MaxWidth="430" CornerRadius="26"
+        <Border x:Name="PillBorder" MinWidth="284" MaxWidth="448" CornerRadius="26"
                 Background="{DynamicResource OsdTintBrush}"
                 BorderBrush="{DynamicResource CardBorderStrongBrush}" BorderThickness="1.2"
                 Padding="13,11,17,11">
@@ -44,10 +44,15 @@
                         </Viewbox>
                         <TextBlock x:Name="CategoryText" FontSize="11" FontWeight="Bold"
                                    Foreground="{DynamicResource ChipTextBrush}" />
+                        <Border x:Name="BatteryBadge" Margin="8,0,0,0" CornerRadius="8" Padding="6,1"
+                                Background="#247BE3B8" Visibility="Collapsed">
+                            <TextBlock x:Name="BatteryText" FontSize="10.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource SuccessBrush}" />
+                        </Border>
                     </StackPanel>
                     <TextBlock x:Name="TitleText" FontSize="14" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextBrush}"
-                               TextTrimming="CharacterEllipsis" MaxWidth="250" Margin="0,1,0,0" />
+                               TextTrimming="CharacterEllipsis" MaxWidth="255" Margin="0,1,0,0" />
                     <Grid x:Name="VolumeBarHost" Margin="0,6,0,0" Height="5">
                         <Border CornerRadius="2.5" Background="{DynamicResource SliderTrackBrush}" />
                         <Border x:Name="VolumeFillBar" CornerRadius="2.5" HorizontalAlignment="Left"

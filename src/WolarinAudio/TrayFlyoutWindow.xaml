@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="Wolarin Audio"
-        Width="358" SizeToContent="Height" MaxHeight="560"
+        Width="372" SizeToContent="Height" MaxHeight="640"
         WindowStyle="SingleBorderWindow" ResizeMode="NoResize"
         ShowInTaskbar="False" Topmost="True"
         Background="Transparent" Foreground="{DynamicResource TextBrush}"
@@ -15,11 +15,10 @@
     </shell:WindowChrome.WindowChrome>
 
     <Grid Background="{DynamicResource FlyoutTintBrush}">
-        <!-- Subtle Wolarin Spatial Ambient Glow -->
         <Canvas IsHitTestVisible="False" ClipToBounds="True">
-            <Ellipse Width="240" Height="200" Canvas.Left="150" Canvas.Top="-80" Opacity="0.32"
+            <Ellipse Width="250" Height="210" Canvas.Left="155" Canvas.Top="-80" Opacity="0.34"
                      Fill="{DynamicResource Orb1RadialBrush}" />
-            <Ellipse Width="220" Height="180" Canvas.Left="-70" Canvas.Top="180" Opacity="0.22"
+            <Ellipse Width="230" Height="190" Canvas.Left="-70" Canvas.Top="210" Opacity="0.22"
                      Fill="{DynamicResource Orb3RadialBrush}" />
         </Canvas>
 
@@ -28,12 +27,14 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <!-- Header: Segmented Switch + Refresh / Settings -->
-                <Grid Margin="0,0,0,12">
+                <Grid Margin="0,0,0,10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -67,12 +68,43 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- Master Volume Soft-Glass Card -->
-                <Border Grid.Row="1" Background="{DynamicResource CardGlassBrush}"
+                <!-- Quick One-Click Profiles Strip (visible when profiles exist) -->
+                <ItemsControl x:Name="QuickProfilesList" Grid.Row="1" Margin="0,0,0,9" Visibility="Collapsed">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border x:Name="ProfChip" Margin="0,0,6,5" CornerRadius="12" Padding="10,5" Cursor="Hand"
+                                    Background="{DynamicResource CardGlassBrush}"
+                                    BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                                    MouseLeftButtonUp="QuickProfileClick">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="7" Height="7" Fill="{Binding ColorBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="{Binding Name}" FontSize="11.5" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                    <Setter TargetName="ProfChip" Property="Background" Value="{DynamicResource ChipBgBrush}" />
+                                    <Setter TargetName="ProfChip" Property="BorderBrush" Value="{DynamicResource ChipBorderBrush}" />
+                                </DataTrigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="ProfChip" Property="Background" Value="{DynamicResource CardGlassHoverBrush}" />
+                                </Trigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- Master Volume + Live VU-Meter Signal Bar -->
+                <Border Grid.Row="2" Background="{DynamicResource CardGlassBrush}"
                         BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
-                        CornerRadius="18" Padding="12,10,12,11" Margin="0,0,0,10">
+                        CornerRadius="18" Padding="12,10,12,10" Margin="0,0,0,10">
                     <StackPanel>
-                        <Grid Margin="2,0,2,8">
+                        <Grid Margin="2,0,2,7">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -99,11 +131,25 @@
                                     Style="{StaticResource WolarinVolumeSlider}"
                                     ValueChanged="VolumeSliderChanged" />
                         </Grid>
+
+                        <!-- Live Glowing Audio Peak Meter (0% CPU when hidden) -->
+                        <Grid x:Name="VuMeterHost" Margin="42,7,2,0" Height="4">
+                            <Border CornerRadius="2" Background="{DynamicResource SliderTrackBrush}" />
+                            <Border x:Name="VuMeterBar" CornerRadius="2" HorizontalAlignment="Left" Width="0">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Color="#7BE3B8" Offset="0" />
+                                        <GradientStop Color="#8B78FF" Offset="0.72" />
+                                        <GradientStop Color="#FF9A9A" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                        </Grid>
                     </StackPanel>
                 </Border>
 
-                <!-- Device List -->
-                <ScrollViewer Grid.Row="2" MaxHeight="340" VerticalScrollBarVisibility="Auto">
+                <!-- Device List (with Bluetooth Battery & Guard badges) -->
+                <ScrollViewer Grid.Row="3" MaxHeight="260" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <ItemsControl x:Name="DevicesList">
                             <ItemsControl.ItemTemplate>
@@ -131,16 +177,28 @@
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding DisplayName}" FontSize="13.5" FontWeight="SemiBold"
                                                            TextTrimming="CharacterEllipsis" />
-                                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                                    <Ellipse Width="6" Height="6" Fill="{Binding StatusDotBrush}"
-                                                             VerticalAlignment="Center" Margin="0,0,5,0" />
-                                                    <TextBlock Text="{Binding Status}" FontSize="11.5"
-                                                               Foreground="{DynamicResource MutedBrush}" />
-                                                    <TextBlock Text=" · " FontSize="11.5" Foreground="{DynamicResource SubtleBrush}"
-                                                               Visibility="{Binding HasDirectHotkey, Converter={StaticResource BoolToVis}}" />
-                                                    <TextBlock Text="{Binding DirectHotkey}" FontSize="11" Foreground="{DynamicResource SubtleBrush}"
-                                                               Visibility="{Binding HasDirectHotkey, Converter={StaticResource BoolToVis}}" />
-                                                </StackPanel>
+                                                <WrapPanel Margin="0,2,0,0">
+                                                    <StackPanel Orientation="Horizontal" Margin="0,0,7,0">
+                                                        <Ellipse Width="6" Height="6" Fill="{Binding StatusDotBrush}"
+                                                                 VerticalAlignment="Center" Margin="0,0,5,0" />
+                                                        <TextBlock Text="{Binding Status}" FontSize="11.5"
+                                                                   Foreground="{DynamicResource MutedBrush}" />
+                                                    </StackPanel>
+
+                                                    <!-- Bluetooth Battery Pill -->
+                                                    <Border CornerRadius="8" Padding="6,1" Margin="0,0,6,0"
+                                                            Background="#227BE3B8"
+                                                            Visibility="{Binding HasBattery, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock FontSize="10.5" FontWeight="Bold" Foreground="{Binding BatteryBrush}">
+                                                            <Run Text="🔋 " /><Run Text="{Binding BatteryText, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                    </Border>
+
+                                                    <!-- Guard Cap / Mic Lock Badge -->
+                                                    <TextBlock Text="{Binding GuardHint}" FontSize="10.5"
+                                                               Foreground="{DynamicResource SubtleBrush}" VerticalAlignment="Center"
+                                                               Visibility="{Binding HasGuardHint, Converter={StaticResource BoolToVis}}" />
+                                                </WrapPanel>
                                             </StackPanel>
 
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
@@ -178,13 +236,95 @@
 
                         <TextBlock x:Name="EmptyStateText" Text="{DynamicResource StrNoDevicesConfigured}"
                                    Foreground="{DynamicResource MutedBrush}" FontSize="12.5"
-                                   HorizontalAlignment="Center" Margin="0,18" Visibility="Collapsed" />
+                                   HorizontalAlignment="Center" Margin="0,16" Visibility="Collapsed" />
                     </StackPanel>
                 </ScrollViewer>
 
+                <!-- Expandable Per-App Volume Mixer (EarTrumpet-style in Wolarin Glass!) -->
+                <Border x:Name="AppMixerSection" Grid.Row="4" Margin="0,4,0,0"
+                        Background="{DynamicResource CardGlassSubtleBrush}"
+                        BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                        CornerRadius="16" Padding="11,8">
+                    <StackPanel>
+                        <Grid Cursor="Hand" Background="Transparent" MouseLeftButtonUp="ToggleMixerClick">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{DynamicResource StrAppMixerTitle}" FontSize="12" FontWeight="Bold"
+                                           Foreground="{DynamicResource MutedBrush}" />
+                                <Border x:Name="MixerCountBadge" Margin="7,0,0,0" CornerRadius="8" Padding="6,1"
+                                        Background="{DynamicResource ChipBgBrush}">
+                                    <TextBlock x:Name="MixerCountText" FontSize="10.5" FontWeight="Bold"
+                                               Foreground="{DynamicResource ChipTextBrush}" Text="0" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock x:Name="MixerChevron" Grid.Column="1" Text="▾" FontSize="13"
+                                       Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                        </Grid>
+
+                        <ScrollViewer x:Name="MixerListHost" MaxHeight="165" Margin="0,8,0,0"
+                                      VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                            <StackPanel>
+                                <ItemsControl x:Name="AppSessionsList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,0,7" Opacity="{Binding MuteOpacity}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="38" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <Button Style="{StaticResource IconGlassButton}" Width="26" Height="26"
+                                                        Margin="0,0,8,0" Click="AppSessionMuteClick" ToolTip="Mute / Unmute">
+                                                    <Grid>
+                                                        <Image Source="{Binding AppIcon}" Width="16" Height="16"
+                                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                                               Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}" />
+                                                        <TextBlock Text="♪" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding HasIcon}" Value="False">
+                                                                            <Setter Property="Visibility" Value="Visible" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Grid>
+                                                </Button>
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="11.5" FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis" Margin="1,0,0,3" />
+                                                    <Slider Minimum="0" Maximum="100"
+                                                            Value="{Binding VolumePercent, Mode=TwoWay}"
+                                                            Style="{StaticResource WolarinMiniSlider}"
+                                                            ValueChanged="AppSessionVolumeChanged" />
+                                                </StackPanel>
+
+                                                <TextBlock Grid.Column="2" Text="{Binding VolumeText}" FontSize="11" FontWeight="Bold"
+                                                           Foreground="{DynamicResource MutedBrush}"
+                                                           HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4,0,0,2" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock x:Name="EmptySessionsText" Text="{DynamicResource StrNoAudioSessions}"
+                                           FontSize="11.5" Foreground="{DynamicResource SubtleBrush}"
+                                           HorizontalAlignment="Center" Margin="0,6" Visibility="Collapsed" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+
                 <!-- Footer Actions -->
-                <Border Grid.Row="3" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0"
-                        Margin="0,8,0,0" Padding="0,10,0,0">
+                <Border Grid.Row="5" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0"
+                        Margin="0,10,0,0" Padding="0,10,0,0">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />

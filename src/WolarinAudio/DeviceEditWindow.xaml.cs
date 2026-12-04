@@ -33,12 +33,32 @@ public partial class DeviceEditWindow : Window
         AliasTextBox.Text = row.Alias;
         HexTextBox.Text = _selectedColor;
         AutoSwitchCheckBox.IsChecked = row.AutoSwitchOnConnect;
+
+        // Volume Cap for Outputs, Mic Lock for Inputs
+        var isOutput = row.Direction == AudioDirection.Output;
+        GuardTitleText.Text = AppLocalization.T(isOutput ? "GuardMaxLabel" : "GuardLockLabel");
+        GuardHintText.Text = AppLocalization.T(isOutput ? "GuardMaxHint" : "GuardLockHint");
+        GuardSlider.Value = isOutput ? (row.MaxVolumePercent ?? 0) : (row.LockedVolumePercent ?? 0);
+        UpdateGuardValueText();
+
         UpdateHotkeyDisplay();
         UpdateSavedVolumeDisplay();
         BuildGlyphGrid();
         BuildSwatches();
         UpdatePreview();
         _initializing = false;
+    }
+
+    private void GuardSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_initializing) return;
+        UpdateGuardValueText();
+    }
+
+    private void UpdateGuardValueText()
+    {
+        var v = (int)Math.Round(GuardSlider.Value);
+        GuardValueText.Text = v <= 0 ? AppLocalization.T("GuardOff") : $"{v}%";
     }
 
     private void BuildGlyphGrid()
@@ -196,19 +216,14 @@ public partial class DeviceEditWindow : Window
     private void HotkeyBoxKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         e.Handled = true;
-        if (e.Key == Key.Escape)
-        {
-            Keyboard.ClearFocus();
-            return;
-        }
-        if (e.Key == Key.Back || e.Key == Key.Delete)
+        if (e.Key == Key.Escape) { Keyboard.ClearFocus(); return; }
+        if (e.Key is Key.Back or Key.Delete)
         {
             _capturedHotkey = "";
             UpdateHotkeyDisplay();
             Keyboard.ClearFocus();
             return;
         }
-
         if (HotkeyService.TryFormatKeyEvent(e, out var formatted))
         {
             _capturedHotkey = formatted;
@@ -248,6 +263,13 @@ public partial class DeviceEditWindow : Window
         _row.DirectHotkey = _capturedHotkey;
         _row.AutoSwitchOnConnect = AutoSwitchCheckBox.IsChecked == true;
         _row.SavedVolumePercent = _savedVolume;
+
+        var guardVal = (int)Math.Round(GuardSlider.Value);
+        if (_row.Direction == AudioDirection.Output)
+            _row.MaxVolumePercent = guardVal is > 0 and < 100 ? guardVal : null;
+        else
+            _row.LockedVolumePercent = guardVal is > 0 and <= 100 ? guardVal : null;
+
         DialogResult = true;
         Close();
     }

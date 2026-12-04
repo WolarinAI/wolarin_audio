@@ -5,7 +5,7 @@
 <h1 align="center">Wolarin Audio</h1>
 
 <p align="center">
-  <strong>Spatial soft-glass audio output &amp; microphone switcher for Windows 11.</strong><br/>
+  <strong>Spatial soft-glass audio switcher, per-app volume mixer &amp; smart profiles for Windows 11.</strong><br/>
   Free, open-source companion utility from the <a href="https://wolarin.com">Wolarin</a> ecosystem.
 </p>
 
@@ -24,29 +24,33 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/wolarin-flyout.png" width="320" alt="Wolarin Audio — Control Center Flyout" />
+  <img src="docs/screenshots/wolarin-flyout.png" width="315" alt="Wolarin Audio — Control Center Flyout with Per-App Mixer &amp; BT Battery" />
   &nbsp;&nbsp;
-  <img src="docs/screenshots/wolarin-aurora.png" width="420" alt="Wolarin Audio — Aurora Theme" />
+  <img src="docs/screenshots/wolarin-profiles.png" width="425" alt="Wolarin Audio — Smart Audio Profiles" />
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/wolarin-osd.png" width="360" alt="Wolarin Audio — Glass OSD Capsule" />
+  <img src="docs/screenshots/wolarin-aurora.png" width="440" alt="Wolarin Audio — Aurora Theme" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/wolarin-osd.png" width="300" alt="Wolarin Audio — Glass OSD Capsule with Battery Pill" />
 </p>
 
 ---
 
 ## Features / Возможности
 
-- **Never loses disconnected devices (Bluetooth / USB):** Real-time Core Audio `IMMNotificationClient` tracking keeps powered-off headphones or unplugged USB DACs in your list as *Offline* while preserving their cycle toggle, order, color, alias, and volume. As soon as they power back on, they light up instantly.
-- **Wolarin Spatial Soft-Glass UI:** Native Windows 11 Acrylic & Mica Alt glass surfaces, embedded `Manrope` typography, 6 curated Wolarin themes (**Dark**, **Light**, **Aurora**, **Ember**, **Mint**, **Ocean**), and zero-lag responsiveness.
-- **Control Center Tray Flyout:** Right-click the tray icon for a floating glass control center with master volume slider, mouse-wheel volume scroll, mute button, instant output/mic switching, and one-click re-enable for Windows-disabled devices.
-- **Multi-DPI Tray Icons (3 styles):** Choose between **Wolarin Glass**, **Wolarin Wave** (signature W wave tinted to your active device), and **Minimal Glow**, with auto-detected device glyphs (speakers, headphones, earbuds, monitor, USB DAC, microphone) and red mute badge.
-- **Smart Automation:**
-  - **Glass OSD Capsule** (Bottom or Top / Dynamic Island) on switch or mute.
-  - **Per-device volume memory** (saves volume before switching away, restores it when switching back).
-  - **Auto-switch on Bluetooth / USB connect** with automatic fallback to your previous output when disconnected.
-  - **Interactive Hotkey Recorder** for global cycle hotkeys and **direct per-device hotkeys**.
-  - **Optional Communications role switching** (Discord / voice calls) and **Middle-click Mute** on the tray icon.
+- **Per-App Volume Mixer (EarTrumpet-style in Wolarin Glass):** Expand the **App Volume Mixer** right inside the tray Control Center to adjust individual application volumes and mute/unmute apps (Chrome, Discord, games, players) cleanly grouped by app with native icons.
+- **Bluetooth Headphone Battery Level (`🔋 XX%`):** Fast (~15 ms) native Win32 SetupAPI reader displays live Bluetooth headset battery right on device cards, in the tray Control Center, and on the floating Glass OSD capsule.
+- **Audio Profiles + Auto-Profiles by Game/App:** Switch output, microphone, volumes, and mic mute state in one click, via global hotkey, or **automatically when a game or app starts** (e.g., `cs2`, `dota2`, `Discord`) — with automatic restore when it closes.
+- **Live Audio VU-Meter:** Smooth real-time signal level bar in the tray Control Center (stops automatically when hidden — 0% CPU in background).
+- **Volume Cap & Microphone Lock (Event-Driven):**
+  - **Max Volume Cap** on outputs to protect your ears from sudden 100% volume spikes.
+  - **Microphone Volume Lock (Mic Lock)** so games, Steam, or Discord can never silently change your mic gain.
+- **Global Microphone Mute Hotkey (`Ctrl+Alt+M`):** Mute/unmute your active microphone from any fullscreen game with instant Glass OSD confirmation.
+- **Never Loses Disconnected Devices (Bluetooth / USB):** Real-time Core Audio `IMMNotificationClient` tracking keeps powered-off headphones or unplugged USB DACs in your list as *Offline* while preserving their cycle toggle, drag-and-drop order, color, alias, guard rules, and remembered volume.
+- **Wolarin Spatial Soft-Glass UI + Auto System Theme:** Native Windows 11 Acrylic & Mica Alt glass surfaces, embedded `Manrope` typography, **Auto (Follow Windows)** theme with selectable preferred dark style, plus 6 curated Wolarin themes (**Dark**, **Light**, **Aurora**, **Ember**, **Mint**, **Ocean**), drag-and-drop card reordering (`⋮⋮`), and configurable mouse-wheel volume step (2/4/5/10%).
+- **Multi-DPI Tray Icons (3 styles):** **Wolarin Glass**, **Wolarin Wave**, and **Minimal Glow**, with auto-detected device glyphs and red mute badge.
+- **Built-in GitHub Update Checker:** Zero-telemetry check against GitHub Releases (on startup or manually from Settings).
 - **Russian & English UI** built in. No account, no telemetry, no admin rights required.
 
 ---
@@ -56,9 +60,10 @@
 | Action | Behavior |
 | --- | --- |
 | **Left click** | Instantly cycle to the next online device in your list |
-| **Right click** | Open the Wolarin Glass Control Center flyout |
+| **Right click** | Open the Wolarin Glass Control Center (profiles, volume, VU-meter, devices & per-app mixer) |
 | **Middle click** | Instant Mute / Unmute active device |
-| **Mouse wheel (in flyout)** | Smooth ±4% volume adjustment |
+| **Mouse wheel (in flyout)** | Smooth volume adjustment (configurable 2% / 4% / 5% / 10% step) |
+| **`Ctrl+Alt+F11` / `F12` / `M`** | Cycle Output / Cycle Microphone / Global Microphone Mute (fully customizable) |
 
 ---
 
@@ -85,7 +90,7 @@ dotnet build src\WolarinAudio\WolarinAudio.csproj -c Release
 To build the standalone portable `.zip` (and Inno Setup installer if `ISCC.exe` is installed):
 
 ```powershell
-.\scripts\build-release.ps1 -Version 1.0.0
+.\scripts\build-release.ps1 -Version 1.1.0
 ```
 
 ---

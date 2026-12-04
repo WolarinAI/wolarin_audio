@@ -32,7 +32,8 @@ public partial class OsdWindow : Window
         string colorHex,
         int? volumePercent,
         bool muted,
-        string position)
+        string position,
+        int? batteryPercent = null)
     {
         _hideTimer.Stop();
 
@@ -46,6 +47,16 @@ public partial class OsdWindow : Window
         IconPath.Data = Geometry.Parse(GlyphCatalog.GetWpfPath(glyph));
         CategoryText.Text = category;
         TitleText.Text = title;
+
+        if (batteryPercent is int bat)
+        {
+            BatteryBadge.Visibility = Visibility.Visible;
+            BatteryText.Text = $"🔋 {bat}%";
+        }
+        else
+        {
+            BatteryBadge.Visibility = Visibility.Collapsed;
+        }
 
         if (volumePercent.HasValue)
         {

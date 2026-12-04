@@ -247,6 +247,45 @@ public sealed class AudioDeviceService : IDisposable
         }
     }
 
+    public bool SetDeviceMute(string? deviceId, bool muted)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId)) return false;
+        lock (_volLock)
+        {
+            try
+            {
+                var device = GetCachedVolumeDeviceLocked(deviceId);
+                if (device is null) return false;
+                device.AudioEndpointVolume.Mute = muted;
+                return true;
+            }
+            catch
+            {
+                ClearCachedVolumeDeviceLocked();
+                return false;
+            }
+        }
+    }
+
+    public float GetDevicePeakLevel(string? deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId)) return 0f;
+        lock (_volLock)
+        {
+            try
+            {
+                var device = GetCachedVolumeDeviceLocked(deviceId);
+                if (device is null) return 0f;
+                return Math.Clamp(device.AudioMeterInformation.MasterPeakValue, 0f, 1f);
+            }
+            catch
+            {
+                ClearCachedVolumeDeviceLocked();
+                return 0f;
+            }
+        }
+    }
+
     public (bool Success, bool Muted, float Volume, string? DeviceId, string DeviceName) ToggleDefaultMute(AudioDirection direction)
     {
         var id = GetDefaultDeviceId(direction);

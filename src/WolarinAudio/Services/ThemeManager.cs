@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using Microsoft.Win32;
 
 namespace WolarinAudio.Services;
 
@@ -230,11 +231,43 @@ public static class ThemeManager
     };
 
     public static string CurrentTheme { get; private set; } = "dark";
+    public static string ConfiguredTheme { get; private set; } = "dark";
+    public static string PreferredDarkTheme { get; private set; } = "dark";
     public static bool IsLight => string.Equals(CurrentTheme, "light", StringComparison.OrdinalIgnoreCase);
+
+    private static UserPreferenceChangedEventHandler? _sysThemeHandler;
+
+    public static void StartSystemThemeWatch(Action onSystemThemeChanged)
+    {
+        StopSystemThemeWatch();
+        _sysThemeHandler = (_, e) =>
+        {
+            if (e.Category != UserPreferenceCategory.General) return;
+            if (string.Equals(ConfiguredTheme, "auto", StringComparison.OrdinalIgnoreCase))
+                onSystemThemeChanged();
+        };
+        SystemEvents.UserPreferenceChanged += _sysThemeHandler;
+    }
+
+    public static void StopSystemThemeWatch()
+    {
+        if (_sysThemeHandler is null) return;
+        SystemEvents.UserPreferenceChanged -= _sysThemeHandler;
+        _sysThemeHandler = null;
+    }
+
+    public static void Apply(string? theme, string? preferredDarkTheme, params Window?[] windows)
+    {
+        PreferredDarkTheme = NormalizeDarkTheme(preferredDarkTheme);
+        Apply(theme, windows);
+    }
 
     public static void Apply(string? theme, params Window?[] windows)
     {
-        CurrentTheme = NormalizeTheme(theme);
+        ConfiguredTheme = NormalizeConfiguredTheme(theme);
+        CurrentTheme = ConfiguredTheme == "auto"
+            ? (IsSystemLightTheme() ? "light" : PreferredDarkTheme)
+            : ConfiguredTheme;
         var p = GetPalette(CurrentTheme);
 
         if (System.Windows.Application.Current is not null)
@@ -382,8 +415,9 @@ public static class ThemeManager
         SetWindowLong(handle, gwlExStyle, exStyle | wsExToolWindow);
     }
 
-    private static string NormalizeTheme(string? theme) => (theme ?? "").Trim().ToLowerInvariant() switch
+    private static string NormalizeConfiguredTheme(string? theme) => (theme ?? "").Trim().ToLowerInvariant() switch
     {
+        "auto" => "auto",
         "light" => "light",
         "aurora" => "aurora",
         "ember" => "ember",
@@ -391,6 +425,28 @@ public static class ThemeManager
         "ocean" => "ocean",
         _ => "dark"
     };
+
+    private static string NormalizeDarkTheme(string? theme) => (theme ?? "").Trim().ToLowerInvariant() switch
+    {
+        "aurora" => "aurora",
+        "ember" => "ember",
+        "mint" => "mint",
+        "ocean" => "ocean",
+        _ => "dark"
+    };
+
+    private static bool IsSystemLightTheme()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            return key?.GetValue("AppsUseLightTheme") is int v && v == 1;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     private static WolarinPalette GetPalette(string theme) => theme switch
     {

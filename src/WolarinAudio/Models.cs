@@ -61,15 +61,41 @@ public sealed class DevicePreference
     public string DirectHotkey { get; set; } = "";
     public bool AutoSwitchOnConnect { get; set; }
     public int? SavedVolumePercent { get; set; }
+    public int? MaxVolumePercent { get; set; }
+    public int? LockedVolumePercent { get; set; }
 
     [JsonIgnore]
     public string DisplayName => string.IsNullOrWhiteSpace(Alias) ? Name : Alias.Trim();
+}
+
+public sealed class AudioProfile
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..12];
+    public string Name { get; set; } = "";
+    public string ColorHex { get; set; } = "#8B78FF";
+    public string? OutputDeviceId { get; set; }
+    public int? OutputVolumePercent { get; set; }
+    public string? InputDeviceId { get; set; }
+    public int? InputVolumePercent { get; set; }
+    public bool? MuteInput { get; set; }
+    public string Hotkey { get; set; } = "";
+    public string TriggerProcesses { get; set; } = "";
+    public bool AutoActivateOnProcess { get; set; }
+
+    public IReadOnlyList<string> ParsedProcessNames() =>
+        (TriggerProcesses ?? "")
+            .Split([',', ';', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? x[..^4] : x)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 }
 
 public sealed class AppSettings
 {
     public string Language { get; set; } = "ru";
     public string Theme { get; set; } = "dark";
+    public string PreferredDarkTheme { get; set; } = "dark";
     public bool StartMinimized { get; set; }
     public bool StartWithWindows { get; set; }
     public bool ShowNotifications { get; set; } = true;
@@ -84,10 +110,18 @@ public sealed class AppSettings
     public bool UseGlassOsd { get; set; } = true;
     public string OsdPosition { get; set; } = "Bottom";
     public bool MiddleClickMute { get; set; } = true;
+    public int VolumeStepPercent { get; set; } = 4;
+    public bool ShowBluetoothBattery { get; set; } = true;
+    public bool ShowVuMeter { get; set; } = true;
+    public bool ShowAppMixerInFlyout { get; set; } = true;
+    public bool AutoProfilesEnabled { get; set; } = true;
+    public bool CheckUpdatesOnStartup { get; set; } = true;
     public string OutputHotkey { get; set; } = "Ctrl+Alt+F11";
     public string InputHotkey { get; set; } = "Ctrl+Alt+F12";
+    public string MicMuteHotkey { get; set; } = "Ctrl+Alt+M";
     public List<DevicePreference> OutputDevices { get; set; } = [];
     public List<DevicePreference> InputDevices { get; set; } = [];
+    public List<AudioProfile> Profiles { get; set; } = [];
 }
 
 public sealed class DeviceRow : INotifyPropertyChanged
@@ -102,6 +136,9 @@ public sealed class DeviceRow : INotifyPropertyChanged
     private string _directHotkey = "";
     private bool _autoSwitchOnConnect;
     private int? _savedVolumePercent;
+    private int? _maxVolumePercent;
+    private int? _lockedVolumePercent;
+    private int? _batteryPercent;
     private int _currentVolumePercent;
     private bool _isMuted;
     private SolidColorBrush? _colorBrushCache;
@@ -255,6 +292,70 @@ public sealed class DeviceRow : INotifyPropertyChanged
         }
     }
 
+    public int? MaxVolumePercent
+    {
+        get => _maxVolumePercent;
+        set
+        {
+            if (_maxVolumePercent == value) return;
+            _maxVolumePercent = value;
+            OnChanged();
+            OnChanged(nameof(GuardHint));
+            OnChanged(nameof(HasGuardHint));
+        }
+    }
+
+    public int? LockedVolumePercent
+    {
+        get => _lockedVolumePercent;
+        set
+        {
+            if (_lockedVolumePercent == value) return;
+            _lockedVolumePercent = value;
+            OnChanged();
+            OnChanged(nameof(GuardHint));
+            OnChanged(nameof(HasGuardHint));
+        }
+    }
+
+    public string GuardHint
+    {
+        get
+        {
+            if (Direction == AudioDirection.Output && MaxVolumePercent is int max)
+                return string.Format(Localization.T("GuardMaxShort"), max);
+            if (Direction == AudioDirection.Input && LockedVolumePercent is int locked)
+                return string.Format(Localization.T("GuardLockShort"), locked);
+            return "";
+        }
+    }
+
+    public bool HasGuardHint => !string.IsNullOrEmpty(GuardHint);
+
+    public int? BatteryPercent
+    {
+        get => _batteryPercent;
+        set
+        {
+            if (_batteryPercent == value) return;
+            _batteryPercent = value;
+            OnChanged();
+            OnChanged(nameof(HasBattery));
+            OnChanged(nameof(BatteryText));
+            OnChanged(nameof(BatteryBrush));
+        }
+    }
+
+    public bool HasBattery => IsOnline && BatteryPercent.HasValue;
+    public string BatteryText => BatteryPercent is int b ? $"{b}%" : "";
+
+    public SolidColorBrush BatteryBrush => BatteryPercent switch
+    {
+        int b when b <= 20 => FrozenBrush(ThemeManager.IsLight ? "#B3261E" : "#FF9A9A"),
+        int b when b <= 45 => FrozenBrush("#F5B952"),
+        _ => FrozenBrush(ThemeManager.IsLight ? "#0B7A55" : "#7BE3B8")
+    };
+
     public int CurrentVolumePercent
     {
         get => _currentVolumePercent;
@@ -337,20 +438,171 @@ public sealed class DeviceRow : INotifyPropertyChanged
     {
         OnChanged(nameof(Status));
         OnChanged(nameof(VolumeHint));
+        OnChanged(nameof(GuardHint));
+        OnChanged(nameof(HasGuardHint));
         OnChanged(nameof(StatusDotBrush));
         OnChanged(nameof(StatusBadgeBrush));
         OnChanged(nameof(StatusTextBrush));
+        OnChanged(nameof(BatteryBrush));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
     private void OnChanged([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new(name));
 }
 
+public sealed class ProfileRow : INotifyPropertyChanged
+{
+    private string _name = "";
+    private string _colorHex = "#8B78FF";
+    private string? _outputDeviceId;
+    private string _outputSummary = "";
+    private int? _outputVolumePercent;
+    private string? _inputDeviceId;
+    private string _inputSummary = "";
+    private int? _inputVolumePercent;
+    private bool? _muteInput;
+    private string _hotkey = "";
+    private string _triggerProcesses = "";
+    private bool _autoActivateOnProcess;
+    private bool _isActive;
+    private SolidColorBrush? _colorBrush;
+
+    public string Id { get; init; } = Guid.NewGuid().ToString("N")[..12];
+
+    public string Name { get => _name; set { if (_name != value) { _name = value; OnChanged(); } } }
+
+    public string ColorHex
+    {
+        get => _colorHex;
+        set
+        {
+            var n = DeviceColorPalette.Normalize(value, "#8B78FF");
+            if (_colorHex == n) return;
+            _colorHex = n;
+            _colorBrush = null;
+            OnChanged();
+            OnChanged(nameof(ColorBrush));
+        }
+    }
+
+    public SolidColorBrush ColorBrush
+    {
+        get
+        {
+            if (_colorBrush is not null) return _colorBrush;
+            var b = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(ColorHex));
+            b.Freeze();
+            _colorBrush = b;
+            return b;
+        }
+    }
+
+    public string? OutputDeviceId { get => _outputDeviceId; set { _outputDeviceId = value; OnChanged(); } }
+    public string OutputSummary { get => _outputSummary; set { _outputSummary = value; OnChanged(); } }
+    public int? OutputVolumePercent { get => _outputVolumePercent; set { _outputVolumePercent = value; OnChanged(); } }
+    public string? InputDeviceId { get => _inputDeviceId; set { _inputDeviceId = value; OnChanged(); } }
+    public string InputSummary { get => _inputSummary; set { _inputSummary = value; OnChanged(); } }
+    public int? InputVolumePercent { get => _inputVolumePercent; set { _inputVolumePercent = value; OnChanged(); } }
+    public bool? MuteInput { get => _muteInput; set { _muteInput = value; OnChanged(); OnChanged(nameof(MicActionHint)); OnChanged(nameof(HasMicAction)); } }
+
+    public string Hotkey
+    {
+        get => _hotkey;
+        set { _hotkey = value?.Trim() ?? ""; OnChanged(); OnChanged(nameof(HasHotkey)); }
+    }
+    public bool HasHotkey => !string.IsNullOrWhiteSpace(Hotkey);
+
+    public string TriggerProcesses
+    {
+        get => _triggerProcesses;
+        set { _triggerProcesses = value?.Trim() ?? ""; OnChanged(); OnChanged(nameof(HasTriggers)); }
+    }
+    public bool HasTriggers => AutoActivateOnProcess && !string.IsNullOrWhiteSpace(TriggerProcesses);
+
+    public bool AutoActivateOnProcess
+    {
+        get => _autoActivateOnProcess;
+        set { _autoActivateOnProcess = value; OnChanged(); OnChanged(nameof(HasTriggers)); }
+    }
+
+    public bool IsActive { get => _isActive; set { if (_isActive != value) { _isActive = value; OnChanged(); } } }
+
+    public bool HasMicAction => MuteInput.HasValue;
+    public string MicActionHint => MuteInput switch
+    {
+        true => Localization.T("ProfileMicMuteBadge"),
+        false => Localization.T("ProfileMicUnmuteBadge"),
+        _ => ""
+    };
+
+    public AudioProfile ToModel() => new()
+    {
+        Id = Id,
+        Name = Name,
+        ColorHex = ColorHex,
+        OutputDeviceId = OutputDeviceId,
+        OutputVolumePercent = OutputVolumePercent,
+        InputDeviceId = InputDeviceId,
+        InputVolumePercent = InputVolumePercent,
+        MuteInput = MuteInput,
+        Hotkey = Hotkey,
+        TriggerProcesses = TriggerProcesses,
+        AutoActivateOnProcess = AutoActivateOnProcess
+    };
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnChanged([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new(name));
+}
+
+public sealed class AppAudioSessionRow : INotifyPropertyChanged
+{
+    private int _volumePercent;
+    private bool _isMuted;
+
+    public required string SessionKey { get; init; }
+    public int ProcessId { get; init; }
+    public required string DisplayName { get; init; }
+    public ImageSource? AppIcon { get; init; }
+    public bool HasIcon => AppIcon is not null;
+
+    public int VolumePercent
+    {
+        get => _volumePercent;
+        set
+        {
+            var clamped = Math.Clamp(value, 0, 100);
+            if (_volumePercent == clamped) return;
+            _volumePercent = clamped;
+            OnChanged();
+            OnChanged(nameof(VolumeText));
+        }
+    }
+
+    public bool IsMuted
+    {
+        get => _isMuted;
+        set
+        {
+            if (_isMuted == value) return;
+            _isMuted = value;
+            OnChanged();
+            OnChanged(nameof(VolumeText));
+            OnChanged(nameof(MuteOpacity));
+        }
+    }
+
+    public string VolumeText => IsMuted ? "Mute" : $"{VolumePercent}%";
+    public double MuteOpacity => IsMuted ? 0.52 : 1.0;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnChanged([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new(name));
+}
+
 public sealed class DeviceRows : ObservableCollection<DeviceRow> { }
+public sealed class ProfileRows : ObservableCollection<ProfileRow> { }
 
 public static class DeviceColorPalette
 {
-    // Curated Wolarin spatial palette (periwinkle, violet, mint, aurora, ember, ocean, platinum)
     public static readonly string[] Colors =
     [
         "#7F8EC9", // Wolarin Periwinkle

@@ -10,6 +10,10 @@ public sealed class TrayService : IDisposable
     private const string DefaultInputColor = "#8B78FF";
 
     private readonly AudioDeviceService _audio;
+    private readonly AudioSessionService _sessions;
+    private readonly BluetoothBatteryService _battery;
+    private readonly VolumeGuardService _volumeGuard;
+    private readonly ProfileAutomationService _profileAutomation;
     private readonly SettingsStore _store;
     private readonly Dispatcher _dispatcher;
     private readonly OsdWindow _osd;
@@ -30,6 +34,7 @@ public sealed class TrayService : IDisposable
     private string? _lastInputId;
     private bool _lastOutputMuted;
     private bool _lastInputMuted;
+    private string? _activeProfileId;
 
     private readonly Dictionary<string, DeviceConnectionState> _knownStates = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<AudioDirection, string?> _autoSwitchFallback = [];
@@ -40,6 +45,9 @@ public sealed class TrayService : IDisposable
 
     public TrayService(
         AudioDeviceService audio,
+        AudioSessionService sessions,
+        BluetoothBatteryService battery,
+        VolumeGuardService volumeGuard,
         SettingsStore store,
         AppSettings settings,
         Dispatcher dispatcher,
@@ -48,6 +56,9 @@ public sealed class TrayService : IDisposable
         Action exit)
     {
         _audio = audio;
+        _sessions = sessions;
+        _battery = battery;
+        _volumeGuard = volumeGuard;
         _store = store;
         _settings = settings;
         _dispatcher = dispatcher;
@@ -74,8 +85,12 @@ public sealed class TrayService : IDisposable
 
         _flyout = new TrayFlyoutWindow(
             _audio,
+            _sessions,
+            () => _settings,
             BuildTrayRows,
+            BuildProfileRows,
             (dir, id) => SelectDeviceById(dir, id, userInitiated: true),
+            profileId => ApplyProfile(profileId, userInitiated: true),
             SwitchNext,
             ToggleMute,
             SetDirectionVolume,
@@ -83,10 +98,16 @@ public sealed class TrayService : IDisposable
             _showSettings,
             _exit);
 
+        _profileAutomation = new ProfileAutomationService(
+            _dispatcher,
+            CaptureAudioSnapshot,
+            profile => ApplyProfile(profile.Id, userInitiated: false),
+            RestoreAudioSnapshot);
+
         _outputIcon.MouseClick += (_, e) => HandleTrayClick(AudioDirection.Output, e.Button);
         _inputIcon.MouseClick += (_, e) => HandleTrayClick(AudioDirection.Input, e.Button);
 
-        _devicesDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        _devicesDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(140) };
         _devicesDebounceTimer.Tick += (_, _) =>
         {
             _devicesDebounceTimer.Stop();
@@ -96,6 +117,7 @@ public sealed class TrayService : IDisposable
         _audio.DevicesChanged += _ => _dispatcher.BeginInvoke(() =>
         {
             if (_disposed) return;
+            _battery.Invalidate();
             _devicesDebounceTimer.Stop();
             _devicesDebounceTimer.Start();
         });
@@ -114,12 +136,15 @@ public sealed class TrayService : IDisposable
     }
 
     public TrayFlyoutWindow FlyoutWindow => _flyout;
+    public string? ActiveProfileId => _activeProfileId;
 
     public void ApplySettings(AppSettings settings)
     {
         _settings = settings;
         _outputIcon.Visible = settings.ShowOutputIcon;
         _inputIcon.Visible = settings.ShowInputIcon;
+        _volumeGuard.ApplySettings(settings);
+        _profileAutomation.ApplySettings(settings);
         ThemeManager.ApplyGlassBackdrop(_flyout, preferAcrylic: true, stripSystemMenu: true);
         SyncVisualState(force: true);
         _flyout.RefreshIfVisible();
@@ -192,6 +217,83 @@ public sealed class TrayService : IDisposable
         }
     }
 
+    public void ApplyProfile(string profileId, bool userInitiated)
+    {
+        var profile = _settings.Profiles.FirstOrDefault(p => string.Equals(p.Id, profileId, StringComparison.OrdinalIgnoreCase));
+        if (profile is null) return;
+
+        if (userInitiated)
+            _profileAutomation.ClearAutoState();
+
+        _activeProfileId = profile.Id;
+
+        int? displayVol = null;
+        bool displayMuted = false;
+
+        if (!string.IsNullOrWhiteSpace(profile.OutputDeviceId))
+        {
+            var activeOutputs = _audio.GetDevices(AudioDirection.Output, forceRefresh: false, includeInactive: false);
+            if (activeOutputs.Any(d => string.Equals(d.Id, profile.OutputDeviceId, StringComparison.OrdinalIgnoreCase)))
+            {
+                _audio.SetDefaultDevice(profile.OutputDeviceId, _settings.SwitchCommunicationsRole);
+                if (profile.OutputVolumePercent is int ov)
+                    _audio.SetDeviceVolume(profile.OutputDeviceId, Math.Clamp(ov, 0, 100) / 100f);
+                var (v, m) = _audio.GetDeviceVolume(profile.OutputDeviceId);
+                displayVol = (int)Math.Round(v * 100f);
+                displayMuted = m;
+            }
+        }
+        else if (profile.OutputVolumePercent is int ovOnly)
+        {
+            var curOut = _audio.GetDefaultDeviceId(AudioDirection.Output);
+            if (!string.IsNullOrWhiteSpace(curOut))
+            {
+                _audio.SetDeviceVolume(curOut, Math.Clamp(ovOnly, 0, 100) / 100f);
+                displayVol = ovOnly;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(profile.InputDeviceId))
+        {
+            var activeInputs = _audio.GetDevices(AudioDirection.Input, forceRefresh: false, includeInactive: false);
+            if (activeInputs.Any(d => string.Equals(d.Id, profile.InputDeviceId, StringComparison.OrdinalIgnoreCase)))
+            {
+                _audio.SetDefaultDevice(profile.InputDeviceId, _settings.SwitchCommunicationsRole);
+                if (profile.InputVolumePercent is int iv)
+                    _audio.SetDeviceVolume(profile.InputDeviceId, Math.Clamp(iv, 0, 100) / 100f);
+                if (profile.MuteInput is bool micMute)
+                    _audio.SetDeviceMute(profile.InputDeviceId, micMute);
+            }
+        }
+        else
+        {
+            var curIn = _audio.GetDefaultDeviceId(AudioDirection.Input);
+            if (!string.IsNullOrWhiteSpace(curIn))
+            {
+                if (profile.InputVolumePercent is int iv)
+                    _audio.SetDeviceVolume(curIn, Math.Clamp(iv, 0, 100) / 100f);
+                if (profile.MuteInput is bool micMute)
+                    _audio.SetDeviceMute(curIn, micMute);
+            }
+        }
+
+        _volumeGuard.ApplySettings(_settings);
+        SyncVisualState(force: true);
+        _flyout.RefreshIfVisible();
+        StateUpdated?.Invoke();
+
+        ShowFeedback(
+            AudioDirection.Output,
+            profile.Name,
+            DeviceGlyph.Headset,
+            profile.ColorHex,
+            displayVol,
+            displayMuted,
+            Localization.T("ProfileSwitched"));
+    }
+
+    public void ToggleMicMuteGlobal() => ToggleMute(AudioDirection.Input);
+
     public void ToggleMute(AudioDirection direction)
     {
         var result = _audio.ToggleDefaultMute(direction);
@@ -204,33 +306,97 @@ public sealed class TrayService : IDisposable
         var pct = (int)Math.Round(result.Volume * 100f);
 
         SyncDirection(direction, force: true);
+        _flyout.RefreshIfVisible();
+        StateUpdated?.Invoke();
+
+        var labelKey = direction == AudioDirection.Input
+            ? (result.Muted ? "MicMuted" : "MicUnmuted")
+            : (result.Muted ? "Muted" : "Unmuted");
+
+        ShowFeedback(direction, displayName, glyph, colorHex, pct, result.Muted, Localization.T(labelKey));
+    }
+
+    private AudioStateSnapshot CaptureAudioSnapshot()
+    {
+        var outId = _audio.GetDefaultDeviceId(AudioDirection.Output);
+        var (outVol, _) = _audio.GetDeviceVolume(outId);
+        var inId = _audio.GetDefaultDeviceId(AudioDirection.Input);
+        var (inVol, inMuted) = _audio.GetDeviceVolume(inId);
+
+        return new AudioStateSnapshot(
+            outId,
+            outId is not null ? (int)Math.Round(outVol * 100f) : null,
+            inId,
+            inId is not null ? (int)Math.Round(inVol * 100f) : null,
+            inId is not null ? inMuted : null);
+    }
+
+    private void RestoreAudioSnapshot(AudioStateSnapshot snap)
+    {
+        _activeProfileId = null;
+
+        if (!string.IsNullOrWhiteSpace(snap.OutputDeviceId))
+        {
+            var active = _audio.GetDevices(AudioDirection.Output, forceRefresh: false, includeInactive: false);
+            if (active.Any(d => string.Equals(d.Id, snap.OutputDeviceId, StringComparison.OrdinalIgnoreCase)))
+            {
+                _audio.SetDefaultDevice(snap.OutputDeviceId, _settings.SwitchCommunicationsRole);
+                if (snap.OutputVolumePercent is int ov)
+                    _audio.SetDeviceVolume(snap.OutputDeviceId, Math.Clamp(ov, 0, 100) / 100f);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(snap.InputDeviceId))
+        {
+            var active = _audio.GetDevices(AudioDirection.Input, forceRefresh: false, includeInactive: false);
+            if (active.Any(d => string.Equals(d.Id, snap.InputDeviceId, StringComparison.OrdinalIgnoreCase)))
+            {
+                _audio.SetDefaultDevice(snap.InputDeviceId, _settings.SwitchCommunicationsRole);
+                if (snap.InputVolumePercent is int iv)
+                    _audio.SetDeviceVolume(snap.InputDeviceId, Math.Clamp(iv, 0, 100) / 100f);
+                if (snap.InputMuted is bool im)
+                    _audio.SetDeviceMute(snap.InputDeviceId, im);
+            }
+        }
+
+        _volumeGuard.ApplySettings(_settings);
+        SyncVisualState(force: true);
+        _flyout.RefreshIfVisible();
+        StateUpdated?.Invoke();
+
+        var curOut = _audio.GetDefaultDeviceId(AudioDirection.Output);
+        var pref = curOut is not null ? FindPreference(AudioDirection.Output, curOut) : null;
         ShowFeedback(
-            direction,
-            displayName,
-            glyph,
-            colorHex,
-            pct,
-            result.Muted,
-            result.Muted ? Localization.T("Muted") : Localization.T("Unmuted"));
+            AudioDirection.Output,
+            pref?.DisplayName ?? Localization.T("NotSelected"),
+            GlyphCatalog.Resolve(pref?.IconGlyph, pref?.Name ?? "", AudioDirection.Output),
+            GetDeviceColorHex(AudioDirection.Output, curOut),
+            snap.OutputVolumePercent,
+            false,
+            Localization.T("AutoProfileRestored"));
     }
 
     private void SetDirectionVolume(AudioDirection direction, string? activeDeviceId, float volume01)
     {
         var id = string.IsNullOrWhiteSpace(activeDeviceId) ? _audio.GetDefaultDeviceId(direction) : activeDeviceId;
         if (string.IsNullOrWhiteSpace(id)) return;
+
+        // Respect Max Volume Cap / Mic Lock even when dragging inside Wolarin Audio
+        var pref = FindPreference(direction, id);
+        if (direction == AudioDirection.Output && pref?.MaxVolumePercent is int maxCap && maxCap > 0)
+            volume01 = Math.Min(volume01, maxCap / 100f);
+        if (direction == AudioDirection.Input && pref?.LockedVolumePercent is int lockPct && lockPct > 0)
+            volume01 = lockPct / 100f;
+
         if (!_audio.SetDeviceVolume(id, volume01)) return;
 
-        if (_settings.RememberDeviceVolume)
+        if (_settings.RememberDeviceVolume && pref is not null)
         {
-            var pref = FindPreference(direction, id);
-            if (pref is not null)
+            var pct = (int)Math.Round(Math.Clamp(volume01, 0f, 1f) * 100f);
+            if (pref.SavedVolumePercent != pct)
             {
-                var pct = (int)Math.Round(Math.Clamp(volume01, 0f, 1f) * 100f);
-                if (pref.SavedVolumePercent != pct)
-                {
-                    pref.SavedVolumePercent = pct;
-                    _store.SaveDebounced(_settings);
-                }
+                pref.SavedVolumePercent = pct;
+                _store.SaveDebounced(_settings);
             }
         }
     }
@@ -247,6 +413,7 @@ public sealed class TrayService : IDisposable
         {
             await Task.Delay(250);
             _audio.InvalidateCache();
+            _volumeGuard.ApplySettings(_settings);
             SyncVisualState(force: true);
             _flyout.RefreshIfVisible();
             StateUpdated?.Invoke();
@@ -270,6 +437,7 @@ public sealed class TrayService : IDisposable
 
         if (userInitiated)
         {
+            _activeProfileId = null;
             _autoSwitchedTarget.Remove(direction);
             _autoSwitchFallback.Remove(direction);
         }
@@ -279,7 +447,12 @@ public sealed class TrayService : IDisposable
         var pref = FindPreference(direction, id);
         if (_settings.RememberDeviceVolume && pref?.SavedVolumePercent is int savedPct)
         {
-            _audio.SetDeviceVolume(id, Math.Clamp(savedPct, 0, 100) / 100f);
+            var targetVol = savedPct;
+            if (direction == AudioDirection.Output && pref.MaxVolumePercent is int cap && cap > 0)
+                targetVol = Math.Min(targetVol, cap);
+            if (direction == AudioDirection.Input && pref.LockedVolumePercent is int locked && locked > 0)
+                targetVol = locked;
+            _audio.SetDeviceVolume(id, Math.Clamp(targetVol, 0, 100) / 100f);
         }
 
         var (vol, muted) = _audio.GetDeviceVolume(id);
@@ -287,12 +460,13 @@ public sealed class TrayService : IDisposable
         var displayName = pref is not null && !string.IsNullOrWhiteSpace(pref.Alias) ? pref.Alias.Trim() : rawName;
         var glyph = GlyphCatalog.Resolve(pref?.IconGlyph, rawName, direction);
         var colorHex = GetDeviceColorHex(direction, id);
+        var bat = _settings.ShowBluetoothBattery ? _battery.GetBatteryForDevice(rawName) : null;
 
         SetKnownActiveDevice(direction, id, rawName, displayName, glyph, colorHex, muted);
         _flyout.RefreshIfVisible();
         StateUpdated?.Invoke();
 
-        ShowFeedback(direction, displayName, glyph, colorHex, pct, muted, customCategory);
+        ShowFeedback(direction, displayName, glyph, colorHex, pct, muted, customCategory, bat);
     }
 
     private void SaveCurrentVolumeForDevice(AudioDirection direction, string deviceId)
@@ -339,6 +513,8 @@ public sealed class TrayService : IDisposable
         var hasPreferences = preferences.Count > 0;
         var prefById = preferences.ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
 
+        if (forceRefresh) _battery.Invalidate();
+
         var rows = new List<DeviceRow>();
         var idx = 0;
         foreach (var dev in merged)
@@ -350,6 +526,9 @@ public sealed class TrayService : IDisposable
 
             var fallbackColor = DeviceColorPalette.ForIndex(idx++);
             var colorHex = DeviceColorPalette.Normalize(pref?.ColorHex, fallbackColor);
+            var bat = dev.IsActive && _settings.ShowBluetoothBattery
+                ? _battery.GetBatteryForDevice(dev.Name)
+                : null;
 
             rows.Add(new DeviceRow
             {
@@ -364,11 +543,33 @@ public sealed class TrayService : IDisposable
                 IconGlyph = pref?.IconGlyph ?? nameof(DeviceGlyph.Auto),
                 DirectHotkey = pref?.DirectHotkey ?? "",
                 AutoSwitchOnConnect = pref?.AutoSwitchOnConnect ?? false,
-                SavedVolumePercent = pref?.SavedVolumePercent
+                SavedVolumePercent = pref?.SavedVolumePercent,
+                MaxVolumePercent = pref?.MaxVolumePercent,
+                LockedVolumePercent = pref?.LockedVolumePercent,
+                BatteryPercent = bat
             });
         }
 
         return rows;
+    }
+
+    private IReadOnlyList<ProfileRow> BuildProfileRows()
+    {
+        return _settings.Profiles.Select(p => new ProfileRow
+        {
+            Id = p.Id,
+            Name = p.Name,
+            ColorHex = p.ColorHex,
+            OutputDeviceId = p.OutputDeviceId,
+            OutputVolumePercent = p.OutputVolumePercent,
+            InputDeviceId = p.InputDeviceId,
+            InputVolumePercent = p.InputVolumePercent,
+            MuteInput = p.MuteInput,
+            Hotkey = p.Hotkey,
+            TriggerProcesses = p.TriggerProcesses,
+            AutoActivateOnProcess = p.AutoActivateOnProcess,
+            IsActive = string.Equals(p.Id, _activeProfileId, StringComparison.OrdinalIgnoreCase)
+        }).ToList();
     }
 
     private void SeedKnownStates()
@@ -387,6 +588,7 @@ public sealed class TrayService : IDisposable
     private void HandleDevicesChanged()
     {
         if (_disposed) return;
+        _volumeGuard.ApplySettings(_settings);
         SyncVisualState(force: false);
         _flyout.RefreshIfVisible();
         StateUpdated?.Invoke();
@@ -559,14 +761,15 @@ public sealed class TrayService : IDisposable
         string colorHex,
         int? volumePercent,
         bool muted,
-        string? customCategory = null)
+        string? customCategory = null,
+        int? batteryPercent = null)
     {
         if (!_settings.ShowNotifications) return;
 
         var category = customCategory ?? Localization.T(direction == AudioDirection.Output ? "OutputSwitched" : "InputSwitched");
         if (_settings.UseGlassOsd)
         {
-            _osd.ShowToast(category, title, glyph, colorHex, volumePercent, muted, _settings.OsdPosition);
+            _osd.ShowToast(category, title, glyph, colorHex, volumePercent, muted, _settings.OsdPosition, batteryPercent);
             return;
         }
 
@@ -624,6 +827,7 @@ public sealed class TrayService : IDisposable
         _disposed = true;
         _volumePollTimer.Stop();
         _devicesDebounceTimer.Stop();
+        _profileAutomation.Dispose();
         _flyout.Close();
         _outputIcon.Visible = false;
         _inputIcon.Visible = false;

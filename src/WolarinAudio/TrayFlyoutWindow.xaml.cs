@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using WolarinAudio.Services;
 using Forms = System.Windows.Forms;
 
@@ -15,26 +16,38 @@ public partial class TrayFlyoutWindow : Window
     private static readonly Geometry SpeakerMuteGeometry = CreateFrozenGeometry(SpeakerMutePath);
 
     private readonly AudioDeviceService _audio;
+    private readonly AudioSessionService _sessions;
+    private readonly Func<AppSettings> _settingsProvider;
     private readonly Func<AudioDirection, bool, IReadOnlyList<DeviceRow>> _rowsProvider;
+    private readonly Func<IReadOnlyList<ProfileRow>> _profilesProvider;
     private readonly Action<AudioDirection, string> _selectDevice;
+    private readonly Action<string> _applyProfile;
     private readonly Action<AudioDirection> _switchNext;
     private readonly Action<AudioDirection> _toggleMute;
     private readonly Action<AudioDirection, string?, float> _setVolume;
     private readonly Action<AudioDirection, string> _enableDevice;
     private readonly Action _openSettings;
     private readonly Action _exitApp;
+    private readonly DispatcherTimer _vuTimer;
 
     private AudioDirection _direction = AudioDirection.Output;
     private string? _activeDeviceId;
     private bool _updatingVolume;
+    private bool _updatingSessions;
+    private bool _mixerExpanded;
+    private double _smoothedPeak;
     private DateTimeOffset _lastHiddenAt = DateTimeOffset.MinValue;
     private System.Drawing.Point _anchorCursor;
     private bool _isReady;
 
     public TrayFlyoutWindow(
         AudioDeviceService audio,
+        AudioSessionService sessions,
+        Func<AppSettings> settingsProvider,
         Func<AudioDirection, bool, IReadOnlyList<DeviceRow>> rowsProvider,
+        Func<IReadOnlyList<ProfileRow>> profilesProvider,
         Action<AudioDirection, string> selectDevice,
+        Action<string> applyProfile,
         Action<AudioDirection> switchNext,
         Action<AudioDirection> toggleMute,
         Action<AudioDirection, string?, float> setVolume,
@@ -44,14 +57,22 @@ public partial class TrayFlyoutWindow : Window
     {
         InitializeComponent();
         _audio = audio;
+        _sessions = sessions;
+        _settingsProvider = settingsProvider;
         _rowsProvider = rowsProvider;
+        _profilesProvider = profilesProvider;
         _selectDevice = selectDevice;
+        _applyProfile = applyProfile;
         _switchNext = switchNext;
         _toggleMute = toggleMute;
         _setVolume = setVolume;
         _enableDevice = enableDevice;
         _openSettings = openSettings;
         _exitApp = exitApp;
+
+        // Lightweight 20fps VU-meter timer that ONLY runs while flyout is visible (0% CPU when closed)
+        _vuTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        _vuTimer.Tick += (_, _) => UpdateVuMeter();
 
         SourceInitialized += (_, _) =>
         {
@@ -72,6 +93,14 @@ public partial class TrayFlyoutWindow : Window
 
     public bool WasJustHidden => (DateTimeOffset.UtcNow - _lastHiddenAt).TotalMilliseconds < 220;
 
+    public void SetMixerExpandedForPreview(bool expanded)
+    {
+        _mixerExpanded = expanded;
+        MixerListHost.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        MixerChevron.Text = expanded ? "▴" : "▾";
+        if (expanded) RefreshAppSessions();
+    }
+
     public void ShowAtCursor(AudioDirection direction)
     {
         _anchorCursor = Forms.Cursor.Position;
@@ -89,6 +118,9 @@ public partial class TrayFlyoutWindow : Window
         UpdateLayout();
         PositionNearAnchor();
         Activate();
+
+        if (_settingsProvider().ShowVuMeter)
+            _vuTimer.Start();
     }
 
     public void RefreshIfVisible()
@@ -101,10 +133,44 @@ public partial class TrayFlyoutWindow : Window
 
     private void RefreshContent(bool forceRefresh)
     {
+        var settings = _settingsProvider();
+
+        // Quick profiles strip
+        var profiles = _profilesProvider();
+        QuickProfilesList.ItemsSource = profiles;
+        QuickProfilesList.Visibility = profiles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // Devices list
         var rows = _rowsProvider(_direction, forceRefresh);
         DevicesList.ItemsSource = rows;
         EmptyStateText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        // VU Meter visibility
+        VuMeterHost.Visibility = settings.ShowVuMeter ? Visibility.Visible : Visibility.Collapsed;
+        if (!settings.ShowVuMeter) _vuTimer.Stop();
+
+        // Per-App Volume Mixer (Outputs only)
+        var showMixer = settings.ShowAppMixerInFlyout && _direction == AudioDirection.Output;
+        AppMixerSection.Visibility = showMixer ? Visibility.Visible : Visibility.Collapsed;
+        if (showMixer) RefreshAppSessions();
+
         RefreshVolumeBar(rows);
+    }
+
+    private void RefreshAppSessions()
+    {
+        _updatingSessions = true;
+        try
+        {
+            var list = _sessions.GetActiveSessions();
+            MixerCountText.Text = list.Count.ToString();
+            AppSessionsList.ItemsSource = list;
+            EmptySessionsText.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        finally
+        {
+            _updatingSessions = false;
+        }
     }
 
     private void RefreshVolumeBar(IReadOnlyList<DeviceRow>? rows = null)
@@ -146,6 +212,22 @@ public partial class TrayFlyoutWindow : Window
         {
             _updatingVolume = false;
         }
+    }
+
+    private void UpdateVuMeter()
+    {
+        if (!IsVisible || string.IsNullOrWhiteSpace(_activeDeviceId))
+        {
+            _vuTimer.Stop();
+            return;
+        }
+
+        var raw = _audio.GetDevicePeakLevel(_activeDeviceId);
+        // Smooth rise + natural decay for pleasing Apple-style audio signal bar
+        _smoothedPeak = raw > _smoothedPeak ? raw : (_smoothedPeak * 0.72 + raw * 0.28);
+        var hostWidth = VuMeterHost.ActualWidth;
+        if (hostWidth > 10)
+            VuMeterBar.Width = Math.Clamp(_smoothedPeak, 0, 1) * hostWidth;
     }
 
     private void PositionNearAnchor()
@@ -210,6 +292,12 @@ public partial class TrayFlyoutWindow : Window
         PositionNearAnchor();
     }
 
+    private void QuickProfileClick(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ProfileRow prof) return;
+        _applyProfile(prof.Id);
+    }
+
     private void DeviceRowClick(object sender, MouseButtonEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not DeviceRow row) return;
@@ -222,6 +310,32 @@ public partial class TrayFlyoutWindow : Window
         e.Handled = true;
         if ((sender as FrameworkElement)?.DataContext is not DeviceRow row) return;
         _enableDevice(_direction, row.Id);
+    }
+
+    private void ToggleMixerClick(object sender, MouseButtonEventArgs e)
+    {
+        _mixerExpanded = !_mixerExpanded;
+        MixerListHost.Visibility = _mixerExpanded ? Visibility.Visible : Visibility.Collapsed;
+        MixerChevron.Text = _mixerExpanded ? "▴" : "▾";
+        if (_mixerExpanded) RefreshAppSessions();
+        UpdateLayout();
+        PositionNearAnchor();
+    }
+
+    private void AppSessionVolumeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_updatingSessions || !IsLoaded) return;
+        if ((sender as FrameworkElement)?.DataContext is not AppAudioSessionRow row) return;
+        var pct = (int)Math.Round(e.NewValue);
+        row.VolumePercent = pct;
+        if (pct > 0 && row.IsMuted) row.IsMuted = false;
+        _sessions.SetSessionVolume(row.SessionKey, pct / 100f);
+    }
+
+    private void AppSessionMuteClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not AppAudioSessionRow row) return;
+        row.IsMuted = _sessions.ToggleSessionMute(row.SessionKey);
     }
 
     private void VolumeSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -241,9 +355,9 @@ public partial class TrayFlyoutWindow : Window
     private void WindowPreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (!VolumeSlider.IsEnabled) return;
-        var step = e.Delta > 0 ? 4 : -4;
-        var next = Math.Clamp(VolumeSlider.Value + step, 0, 100);
-        VolumeSlider.Value = next;
+        var step = Math.Clamp(_settingsProvider().VolumeStepPercent, 1, 20);
+        var delta = e.Delta > 0 ? step : -step;
+        VolumeSlider.Value = Math.Clamp(VolumeSlider.Value + delta, 0, 100);
         e.Handled = true;
     }
 
@@ -282,6 +396,9 @@ public partial class TrayFlyoutWindow : Window
 
     public void HideFlyout()
     {
+        _vuTimer.Stop();
+        _smoothedPeak = 0;
+        VuMeterBar.Width = 0;
         if (!IsVisible) return;
         _lastHiddenAt = DateTimeOffset.UtcNow;
         Hide();

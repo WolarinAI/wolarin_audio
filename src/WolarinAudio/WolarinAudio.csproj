@@ -11,6 +11,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon Condition="Exists('Assets\WolarinAudio.ico')">Assets\WolarinAudio.ico</ApplicationIcon>
     <Version>1.1.1</Version>
+    <SatelliteResourceLanguages>en;ru</SatelliteResourceLanguages>
     <Product>Wolarin Audio</Product>
     <Company>Wolarin</Company>
     <Authors>Wolarin</Authors>

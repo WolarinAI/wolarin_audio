@@ -27,7 +27,6 @@ Write-Host "Publishing Wolarin Audio $Version for MSIX (self-contained win-x64, 
 dotnet publish $proj -c Release -r win-x64 --self-contained true `
     -p:PublishSingleFile=false `
     -p:DebugType=none `
-    -p:SatelliteResourceLanguages="en;ru" `
     -p:Version=$Version `
     -o $staging
 

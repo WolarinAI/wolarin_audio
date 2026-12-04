@@ -1,0 +1,525 @@
+<Window x:Class="WolarinAudio.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="Wolarin Audio" Width="920" Height="670" MinWidth="760" MinHeight="550"
+        WindowStyle="SingleBorderWindow" ResizeMode="CanResize"
+        WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
+        Background="Transparent" Foreground="{DynamicResource TextBrush}"
+        Icon="Assets/WolarinAudio.ico">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="66" GlassFrameThickness="-1" ResizeBorderThickness="6"
+                            CornerRadius="0" UseAeroCaptionButtons="False" NonClientFrameEdges="None" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <DataTemplate x:Key="DeviceCardTemplate">
+            <Border x:Name="CardBorder" Margin="0,0,0,9" CornerRadius="18" Padding="14,12"
+                    Background="{DynamicResource CardGlassBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                    Opacity="{Binding CardOpacity}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Clickable Colored Device Squircle -->
+                    <Button Width="44" Height="44" Padding="0" Margin="0,0,14,0"
+                            ToolTip="{DynamicResource StrEditDevice}" Click="EditDeviceClick">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Tile" CornerRadius="14" Background="{Binding ColorBrush}"
+                                        BorderBrush="#66FFFFFF" BorderThickness="1">
+                                    <Grid>
+                                        <Border CornerRadius="13,13,16,16" Height="20" VerticalAlignment="Top" IsHitTestVisible="False">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                    <GradientStop Color="#44FFFFFF" Offset="0" />
+                                                    <GradientStop Color="#00FFFFFF" Offset="1" />
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                        </Border>
+                                        <Viewbox Width="21" Height="21">
+                                            <Path Width="24" Height="24" Stretch="Uniform" Fill="White"
+                                                  Data="{Binding GlyphPathData}" />
+                                        </Viewbox>
+                                    </Grid>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Tile" Property="BorderBrush" Value="White" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <!-- Device Title + Subtitle + Wolarin Chips -->
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <TextBlock Text="{Binding DisplayName}" FontSize="14.5" FontWeight="Bold"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Name}" FontSize="11.5" Foreground="{DynamicResource SubtleBrush}"
+                                   TextTrimming="CharacterEllipsis" Margin="0,1,0,0"
+                                   Visibility="{Binding HasAlias, Converter={StaticResource BoolToVis}}" />
+
+                        <WrapPanel Margin="0,5,0,0">
+                            <Border Background="{Binding StatusBadgeBrush}" CornerRadius="10" Padding="9,2.5" Margin="0,0,6,2">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="6" Height="6" Fill="{Binding StatusDotBrush}"
+                                             VerticalAlignment="Center" Margin="0,0,5,0" />
+                                    <TextBlock Text="{Binding Status}" FontSize="11" FontWeight="Bold"
+                                               Foreground="{Binding StatusTextBrush}" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource ChipBgBrush}" BorderBrush="{DynamicResource ChipBorderBrush}"
+                                    BorderThickness="1" CornerRadius="10" Padding="9,2" Margin="0,0,6,2"
+                                    Visibility="{Binding AutoSwitchOnConnect, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="⚡ Авто" FontSize="11" FontWeight="Bold"
+                                           Foreground="{DynamicResource ChipTextBrush}" />
+                            </Border>
+
+                            <Border Background="{DynamicResource ControlGlassBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
+                                    BorderThickness="1" CornerRadius="10" Padding="9,2" Margin="0,0,6,2"
+                                    Visibility="{Binding HasDirectHotkey, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding DirectHotkey}" FontSize="11" Foreground="{DynamicResource MutedBrush}" />
+                            </Border>
+
+                            <Border Background="{DynamicResource ControlGlassBrush}" CornerRadius="10" Padding="9,2.5" Margin="0,0,6,2">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding VolumeHint}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock FontSize="11" Foreground="{DynamicResource MutedBrush}">
+                                    <Run Text="🔊 " /><Run Text="{Binding VolumeHint, Mode=OneWay}" />
+                                </TextBlock>
+                            </Border>
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <!-- Action Cluster + Cycle Toggle -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="{DynamicResource StrMakeActive}" Padding="12,5" FontSize="12" Margin="0,0,6,0"
+                                Click="QuickSelectClick">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsOnline}" Value="True" />
+                                                <Condition Binding="{Binding IsDefault}" Value="False" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <Button Content="{DynamicResource StrEnableDevice}" Padding="12,5" FontSize="12" Margin="0,0,6,0"
+                                Foreground="{DynamicResource WarningBrush}"
+                                Visibility="{Binding IsDisabledInWindows, Converter={StaticResource BoolToVis}}"
+                                Click="EnableDeviceClick" />
+
+                        <Button Style="{StaticResource IconGlassButton}" Margin="0,0,4,0"
+                                ToolTip="{DynamicResource StrMoveUp}" Click="MoveUpClick">
+                            <Path Width="10" Height="10" Stretch="Uniform" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Data="M 1,7 L 5,2 L 9,7" />
+                        </Button>
+                        <Button Style="{StaticResource IconGlassButton}" Margin="0,0,6,0"
+                                ToolTip="{DynamicResource StrMoveDown}" Click="MoveDownClick">
+                            <Path Width="10" Height="10" Stretch="Uniform" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Data="M 1,3 L 5,8 L 9,3" />
+                        </Button>
+
+                        <Button Style="{StaticResource IconGlassButton}" Margin="0,0,6,0"
+                                ToolTip="{DynamicResource StrEditDevice}" Click="EditDeviceClick">
+                            <Path Width="13" Height="13" Stretch="Uniform" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Data="M 3,17 L 4,13 L 14,3 L 17,6 L 7,16 Z" />
+                        </Button>
+
+                        <Button Style="{StaticResource IconGlassButton}" Margin="0,0,8,0"
+                                ToolTip="{DynamicResource StrRemoveOffline}"
+                                Visibility="{Binding CanRemove, Converter={StaticResource BoolToVis}}"
+                                Click="RemoveDeviceClick">
+                            <Path Width="10" Height="10" Stretch="Uniform" Stroke="{DynamicResource ErrorBrush}" StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round" Data="M 1,1 L 9,9 M 9,1 L 1,9" />
+                        </Button>
+
+                        <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                  ToolTip="{DynamicResource StrCycle}" Click="CycleToggledClick" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsDefault}" Value="True">
+                    <Setter TargetName="CardBorder" Property="Background" Value="{DynamicResource CardGlassActiveBrush}" />
+                    <Setter TargetName="CardBorder" Property="BorderBrush" Value="{DynamicResource ChipBorderBrush}" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsMouseOver, ElementName=CardBorder}" Value="True" />
+                        <Condition Binding="{Binding IsDefault}" Value="False" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="CardBorder" Property="Background" Value="{DynamicResource CardGlassHoverBrush}" />
+                    <Setter TargetName="CardBorder" Property="BorderBrush" Value="{DynamicResource CardBorderStrongBrush}" />
+                </MultiDataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </Window.Resources>
+
+    <!-- Wolarin Spatial Soft-Glass Canvas -->
+    <Grid Background="{DynamicResource WindowTintBrush}">
+        <!-- Wolarin Signature Spatial Orbs (aligned with globals.css orb1/orb2/orb3) -->
+        <Canvas IsHitTestVisible="False" ClipToBounds="True">
+            <Ellipse Width="520" Height="420" Canvas.Left="460" Canvas.Top="-160" Opacity="0.58"
+                     Fill="{DynamicResource Orb1RadialBrush}" />
+            <Ellipse Width="460" Height="400" Canvas.Left="-140" Canvas.Top="140" Opacity="0.55"
+                     Fill="{DynamicResource Orb2RadialBrush}" />
+            <Ellipse Width="440" Height="360" Canvas.Left="280" Canvas.Top="390" Opacity="0.22"
+                     Fill="{DynamicResource Orb3RadialBrush}" />
+        </Canvas>
+
+        <Grid Margin="22,16,22,18">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Wolarin Brand Header -->
+            <Grid Margin="0,0,0,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Official Wolarin Wavy W Emblem Badge -->
+                    <Border Width="42" Height="42" CornerRadius="14" Margin="0,0,13,0"
+                            Background="{DynamicResource CardGlassBrush}"
+                            BorderBrush="{DynamicResource CardBorderStrongBrush}" BorderThickness="1">
+                        <Viewbox Width="28" Height="28">
+                            <Canvas Width="120" Height="120">
+                                <Path Canvas.Top="-5" Stroke="{DynamicResource WolarinLogoBrush}" StrokeThickness="15"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Data="M14,40 C26,40 30,90 40,90 C52,90 54,40 60,40 C66,40 68,90 80,90 C90,90 94,40 106,40" />
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
+
+                    <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Wolarin" FontSize="22" FontWeight="ExtraBold" />
+                            <TextBlock Text=" Audio" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource ChipTextBrush}" />
+                            <Border Background="{DynamicResource ChipBgBrush}" BorderBrush="{DynamicResource ChipBorderBrush}"
+                                    BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="1.0" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource ChipTextBrush}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="{DynamicResource StrAppSubtitle}" FontSize="12"
+                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Status Pill + Window Controls -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Border Background="{DynamicResource CardGlassBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
+                            BorderThickness="1" CornerRadius="15" Padding="12,6" Margin="0,0,10,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="7" Height="7" Fill="{DynamicResource SuccessBrush}"
+                                     VerticalAlignment="Center" Margin="0,0,7,0" />
+                            <TextBlock x:Name="ActiveStatusPillText" Text="{DynamicResource StrRunning}"
+                                       FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}"
+                                       MaxWidth="215" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <Button Style="{StaticResource IconGlassButton}" Margin="0,0,6,0"
+                            Click="MinimizeWindowClick" ToolTip="Minimize">
+                        <Path Width="10" Height="2" Stretch="Uniform" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 0,1 L 10,1" />
+                    </Button>
+                    <Button Style="{StaticResource IconGlassButton}"
+                            Click="HideClick" ToolTip="{DynamicResource StrHide}">
+                        <Path Width="10" Height="10" Stretch="Uniform" Stroke="{DynamicResource TextBrush}" StrokeThickness="1.8"
+                              StrokeStartLineCap="Round" Data="M 1,1 L 9,9 M 9,1 L 1,9" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- Floating Wolarin Capsule Navigation -->
+            <Border Grid.Row="1" Background="{DynamicResource PillTrackBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                    CornerRadius="18" Padding="4" HorizontalAlignment="Left" Margin="0,0,0,16">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="NavOutputs" GroupName="MainNav" IsChecked="True"
+                                 Style="{StaticResource WolarinSegmentedRadio}" Padding="20,8"
+                                 Content="{DynamicResource StrOutputs}" Checked="NavChanged" />
+                    <RadioButton x:Name="NavInputs" GroupName="MainNav"
+                                 Style="{StaticResource WolarinSegmentedRadio}" Padding="20,8"
+                                 Content="{DynamicResource StrInputs}" Checked="NavChanged" />
+                    <RadioButton x:Name="NavSettings" GroupName="MainNav"
+                                 Style="{StaticResource WolarinSegmentedRadio}" Padding="20,8"
+                                 Content="{DynamicResource StrGeneral}" Checked="NavChanged" />
+                </StackPanel>
+            </Border>
+
+            <!-- Tab Content -->
+            <Grid Grid.Row="2">
+                <!-- TAB 1: OUTPUTS -->
+                <Grid x:Name="OutputsPanel">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Margin="2,0,2,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{DynamicResource StrOutputDescription}" Foreground="{DynamicResource MutedBrush}"
+                                   FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <CheckBox x:Name="ShowInactiveOutputsCheck" Content="{DynamicResource StrShowUnlistedInactive}"
+                                      FontSize="12" Margin="0,0,12,0" Click="ShowInactiveChanged" />
+                            <Button Content="{DynamicResource StrRefresh}" Padding="14,6" FontSize="12.5" Click="RefreshClick" />
+                        </StackPanel>
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                        <ItemsControl ItemsSource="{Binding OutputRows}" ItemTemplate="{StaticResource DeviceCardTemplate}" />
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- TAB 2: INPUTS -->
+                <Grid x:Name="InputsPanel" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Margin="2,0,2,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{DynamicResource StrInputDescription}" Foreground="{DynamicResource MutedBrush}"
+                                   FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <CheckBox x:Name="ShowInactiveInputsCheck" Content="{DynamicResource StrShowUnlistedInactive}"
+                                      FontSize="12" Margin="0,0,12,0" Click="ShowInactiveChanged" />
+                            <Button Content="{DynamicResource StrRefresh}" Padding="14,6" FontSize="12.5" Click="RefreshClick" />
+                        </StackPanel>
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                        <ItemsControl ItemsSource="{Binding InputRows}" ItemTemplate="{StaticResource DeviceCardTemplate}" />
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- TAB 3: SETTINGS -->
+                <ScrollViewer x:Name="SettingsPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                    <StackPanel>
+                        <!-- Card 1: Wolarin Appearance + 6 Themes + 3 Tray Icon Styles -->
+                        <Border Background="{DynamicResource CardGlassBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
+                                BorderThickness="1" CornerRadius="20" Padding="18,16" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource StrAppearance}" FontSize="16" FontWeight="Bold" Margin="0,0,0,14" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="210" />
+                                        <ColumnDefinition Width="275" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Text="{DynamicResource StrLanguage}" VerticalAlignment="Center" Margin="0,7" Foreground="{DynamicResource MutedBrush}" />
+                                    <ComboBox x:Name="LanguageComboBox" Grid.Column="1" Margin="0,4" SelectionChanged="LanguageSelectionChanged">
+                                        <ComboBoxItem Tag="ru" Content="{DynamicResource StrRussian}" />
+                                        <ComboBoxItem Tag="en" Content="{DynamicResource StrEnglish}" />
+                                    </ComboBox>
+
+                                    <TextBlock Grid.Row="1" Text="{DynamicResource StrTheme}" VerticalAlignment="Center" Margin="0,7" Foreground="{DynamicResource MutedBrush}" />
+                                    <ComboBox x:Name="ThemeComboBox" Grid.Row="1" Grid.Column="1" Margin="0,4" SelectionChanged="ThemeSelectionChanged">
+                                        <ComboBoxItem Tag="dark" Content="{DynamicResource StrThemeDark}" />
+                                        <ComboBoxItem Tag="light" Content="{DynamicResource StrThemeLight}" />
+                                        <ComboBoxItem Tag="aurora" Content="{DynamicResource StrThemeAurora}" />
+                                        <ComboBoxItem Tag="ember" Content="{DynamicResource StrThemeEmber}" />
+                                        <ComboBoxItem Tag="mint" Content="{DynamicResource StrThemeMint}" />
+                                        <ComboBoxItem Tag="ocean" Content="{DynamicResource StrThemeOcean}" />
+                                    </ComboBox>
+
+                                    <TextBlock Grid.Row="2" Text="{DynamicResource StrTrayIconStyle}" VerticalAlignment="Center" Margin="0,7" Foreground="{DynamicResource MutedBrush}" />
+                                    <ComboBox x:Name="IconStyleComboBox" Grid.Row="2" Grid.Column="1" Margin="0,4" SelectionChanged="IconStyleSelectionChanged">
+                                        <ComboBoxItem Tag="WolarinGlass" Content="{DynamicResource StrStyleWolarinGlass}" />
+                                        <ComboBoxItem Tag="WolarinWave" Content="{DynamicResource StrStyleWolarinWave}" />
+                                        <ComboBoxItem Tag="MinimalGlow" Content="{DynamicResource StrStyleMinimalGlow}" />
+                                    </ComboBox>
+
+                                    <!-- Live Taskbar Preview -->
+                                    <Border Grid.Column="2" Grid.RowSpan="3" Margin="18,4,0,4"
+                                            Background="{DynamicResource CardGlassSubtleBrush}"
+                                            BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                                            CornerRadius="16" Padding="14,10" VerticalAlignment="Center">
+                                        <StackPanel HorizontalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                                <Image x:Name="PreviewIconSpeaker" Width="32" Height="32" Margin="6,2" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                <Image x:Name="PreviewIconEarbuds" Width="32" Height="32" Margin="6,2" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                <Image x:Name="PreviewIconDac" Width="32" Height="32" Margin="6,2" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                <Image x:Name="PreviewIconMuted" Width="32" Height="32" Margin="6,2" RenderOptions.BitmapScalingMode="HighQuality" />
+                                            </StackPanel>
+                                            <TextBlock Text="{DynamicResource StrTaskbarPreview}" FontSize="11" Foreground="{DynamicResource SubtleBrush}"
+                                                       HorizontalAlignment="Center" Margin="0,6,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Card 2: Behavior & Smart Automation -->
+                        <Border Background="{DynamicResource CardGlassBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
+                                BorderThickness="1" CornerRadius="20" Padding="18,16" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource StrBehavior}" FontSize="16" FontWeight="Bold" Margin="0,0,0,10" />
+                                <CheckBox x:Name="StartMinimizedCheckBox" Content="{DynamicResource StrStartMinimized}" Margin="0,7" />
+                                <Border Height="1" Background="{DynamicResource DividerBrush}" />
+                                <CheckBox x:Name="StartWithWindowsCheckBox" Content="{DynamicResource StrStartWithWindows}" Margin="0,7" />
+                                <Border Height="1" Background="{DynamicResource DividerBrush}" />
+                                <CheckBox x:Name="ShowOfflineInTrayCheckBox" Content="{DynamicResource StrShowOfflineInTray}" Margin="0,7" />
+                                <Border Height="1" Background="{DynamicResource DividerBrush}" />
+                                <CheckBox x:Name="SwitchCommunicationsCheckBox" Content="{DynamicResource StrSwitchCommunications}" Margin="0,7" />
+                                <Border Height="1" Background="{DynamicResource DividerBrush}" />
+                                <CheckBox x:Name="RememberVolumeCheckBox" Content="{DynamicResource StrRememberVolume}" Margin="0,7" />
+                                <Border Height="1" Background="{DynamicResource DividerBrush}" />
+                                <CheckBox x:Name="AutoSwitchEnabledCheckBox" Content="{DynamicResource StrAutoSwitchEnabled}" Margin="0,7" />
+                                <Border Height="1" Background="{DynamicResource DividerBrush}" />
+                                <CheckBox x:Name="MiddleClickMuteCheckBox" Content="{DynamicResource StrMiddleClickMute}" Margin="0,7" />
+                                <Border Height="1" Background="{DynamicResource DividerBrush}" />
+                                <CheckBox x:Name="NotificationsCheckBox" Content="{DynamicResource StrShowNotifications}" Margin="0,7" />
+
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="210" />
+                                        <ColumnDefinition Width="275" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{DynamicResource StrOsdPosition}" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
+                                    <ComboBox x:Name="OsdPositionComboBox" Grid.Column="1">
+                                        <ComboBoxItem Tag="Bottom" Content="{DynamicResource StrOsdBottom}" />
+                                        <ComboBoxItem Tag="Top" Content="{DynamicResource StrOsdTop}" />
+                                    </ComboBox>
+                                    <Button Grid.Column="2" Content="{DynamicResource StrOsdPreview}" Margin="12,0,0,0" Padding="15,7" Click="TestOsdClick" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Card 3: System Tray Icons -->
+                        <Border Background="{DynamicResource CardGlassBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
+                                BorderThickness="1" CornerRadius="20" Padding="18,16" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource StrIcons}" FontSize="16" FontWeight="Bold" Margin="0,0,0,10" />
+                                <CheckBox x:Name="OutputIconCheckBox" Content="{DynamicResource StrShowOutputIcon}" Margin="0,7" />
+                                <Border Height="1" Background="{DynamicResource DividerBrush}" />
+                                <CheckBox x:Name="InputIconCheckBox" Content="{DynamicResource StrShowInputIcon}" Margin="0,7" />
+                                <Border Height="1" Background="{DynamicResource DividerBrush}" />
+                                <CheckBox x:Name="UseDeviceColorsCheckBox" Content="{DynamicResource StrUseDeviceColors}" Margin="0,7" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Card 4: Global Hotkeys -->
+                        <Border Background="{DynamicResource CardGlassBrush}" BorderBrush="{DynamicResource CardBorderBrush}"
+                                BorderThickness="1" CornerRadius="20" Padding="18,16" Margin="0,0,0,6">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource StrHotkeys}" FontSize="16" FontWeight="Bold" />
+                                <TextBlock Text="{DynamicResource StrHotkeyHint}" FontSize="12"
+                                           Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,14" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="210" />
+                                        <ColumnDefinition Width="250" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Text="{DynamicResource StrNextOutput}" VerticalAlignment="Center" Margin="0,7" Foreground="{DynamicResource MutedBrush}" />
+                                    <TextBox x:Name="OutputHotkeyTextBox" Grid.Column="1" Margin="0,4" IsReadOnly="True" Cursor="Hand"
+                                             PreviewKeyDown="GlobalHotkeyKeyDown" GotFocus="GlobalHotkeyGotFocus" LostFocus="GlobalHotkeyLostFocus" />
+                                    <Button Grid.Column="2" Content="×" Width="34" Margin="8,4,0,4" Padding="0"
+                                            Tag="Output" Click="ClearGlobalHotkeyClick" />
+
+                                    <TextBlock Grid.Row="1" Text="{DynamicResource StrNextInput}" VerticalAlignment="Center" Margin="0,7" Foreground="{DynamicResource MutedBrush}" />
+                                    <TextBox x:Name="InputHotkeyTextBox" Grid.Row="1" Grid.Column="1" Margin="0,4" IsReadOnly="True" Cursor="Hand"
+                                             PreviewKeyDown="GlobalHotkeyKeyDown" GotFocus="GlobalHotkeyGotFocus" LostFocus="GlobalHotkeyLostFocus" />
+                                    <Button Grid.Row="1" Grid.Column="2" Content="×" Width="34" Margin="8,4,0,4" Padding="0"
+                                            Tag="Input" Click="ClearGlobalHotkeyClick" />
+                                </Grid>
+                                <TextBlock x:Name="HotkeyStatusText" Foreground="{DynamicResource ErrorBrush}"
+                                           FontSize="12.5" Margin="0,10,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- Floating Wolarin Ecosystem Footer -->
+            <Border Grid.Row="3" Margin="0,14,0,0" Padding="14,10" CornerRadius="16"
+                    Background="{DynamicResource CardGlassSubtleBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Padding="10,5" Margin="0,0,12,0" Click="OpenWolarinSiteClick"
+                                ToolTip="https://wolarin.com">
+                            <StackPanel Orientation="Horizontal">
+                                <Viewbox Width="14" Height="14" Margin="0,0,6,0">
+                                    <Canvas Width="120" Height="120">
+                                        <Path Canvas.Top="-5" Stroke="{DynamicResource WolarinLogoBrush}" StrokeThickness="16"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              Data="M14,40 C26,40 30,90 40,90 C52,90 54,40 60,40 C66,40 68,90 80,90 C90,90 94,40 106,40" />
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock Text="{DynamicResource StrEcosystemBadge}" FontSize="11.5"
+                                           Foreground="{DynamicResource MutedBrush}" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock x:Name="SaveStatusText" Foreground="{DynamicResource SuccessBrush}"
+                                   FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Button Content="{DynamicResource StrHide}" Margin="0,0,8,0" Click="HideClick" />
+                        <Button Content="{DynamicResource StrSave}" Style="{StaticResource WolarinPrimaryButton}"
+                                Padding="24,8" Click="SaveClick" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

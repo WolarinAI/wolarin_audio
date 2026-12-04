@@ -32,9 +32,9 @@ dotnet publish $proj -c Release -r win-x64 --self-contained true `
 
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish for MSIX failed with exit code $LASTEXITCODE" }
 
-# Stamp 4-part MSIX version into AppxManifest.xml
+# Stamp 4-part MSIX version ONLY into <Identity Version="..."> (never MinVersion!)
 $manifestContent = [System.IO.File]::ReadAllText((Join-Path $msixSrc "AppxManifest.xml"), [System.Text.Encoding]::UTF8)
-$manifestContent = [regex]::Replace($manifestContent, 'Version="[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"', "Version=`"$msixVersion`"")
+$manifestContent = [regex]::Replace($manifestContent, '(?<=\s)Version="[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"', "Version=`"$msixVersion`"")
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 [System.IO.File]::WriteAllText((Join-Path $staging "AppxManifest.xml"), $manifestContent, $utf8NoBom)

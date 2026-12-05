@@ -7,9 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 1.1.1)'
+        description: 'Release version (e.g. 1.2.0)'
         required: true
-        default: '1.1.1'
+        default: '1.2.0'
+      publish_to_store:
+        description: 'Publish MSIX update to Microsoft Store (requires Partner Center secrets)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -63,3 +67,42 @@ jobs:
             dist\WolarinAudio-*.zip
             dist\WolarinAudioSetup-*.exe
             dist\WolarinAudio-*.msix
+
+      - name: Check Microsoft Store API secrets
+        id: store_auth
+        shell: pwsh
+        env:
+          TENANT_ID: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          SELLER_ID: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          CLIENT_ID: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+        run: |
+          $ready = -not [string]::IsNullOrWhiteSpace($env:TENANT_ID) -and
+                   -not [string]::IsNullOrWhiteSpace($env:SELLER_ID) -and
+                   -not [string]::IsNullOrWhiteSpace($env:CLIENT_ID) -and
+                   -not [string]::IsNullOrWhiteSpace($env:CLIENT_SECRET)
+          $shouldRun = $ready -and (
+            "${{ startsWith(github.ref, 'refs/tags/v') }}" -eq "true" -or
+            "${{ github.event.inputs.publish_to_store }}" -eq "true"
+          )
+          echo "enabled=$($shouldRun.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
+      - name: Setup Microsoft Store Developer CLI
+        if: steps.store_auth.outputs.enabled == 'true'
+        uses: microsoft/microsoft-store-apppublisher@v1.4
+
+      - name: Publish MSIX update to Microsoft Store
+        if: steps.store_auth.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          TENANT_ID: ${{ secrets.PARTNER_CENTER_TENANT_ID }}
+          SELLER_ID: ${{ secrets.PARTNER_CENTER_SELLER_ID }}
+          CLIENT_ID: ${{ secrets.PARTNER_CENTER_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.PARTNER_CENTER_CLIENT_SECRET }}
+        run: |
+          msstore reconfigure `
+            --tenantId "$env:TENANT_ID" `
+            --sellerId "$env:SELLER_ID" `
+            --clientId "$env:CLIENT_ID" `
+            --clientSecret "$env:CLIENT_SECRET"
+          msstore publish "dist\WolarinAudio-${{ steps.ver.outputs.version }}-win-x64.msix" --appId "9NKCRN1V0TMG"

@@ -619,7 +619,7 @@ public sealed class TrayService : IDisposable
                 _ = Task.Run(async () =>
                 {
                     await Task.Delay(320);
-                    _dispatcher.Invoke(() =>
+                    _ = _dispatcher.BeginInvoke(() =>
                     {
                         if (_disposed) return;
                         SelectDeviceById(direction.Value, deviceId, userInitiated: false, customCategory: Localization.T("AutoSwitched"));
@@ -641,7 +641,7 @@ public sealed class TrayService : IDisposable
                 _ = Task.Run(async () =>
                 {
                     await Task.Delay(250);
-                    _dispatcher.Invoke(() =>
+                    _ = _dispatcher.BeginInvoke(() =>
                     {
                         if (_disposed) return;
                         var active = _audio.GetDevices(direction.Value, forceRefresh: true, includeInactive: false);

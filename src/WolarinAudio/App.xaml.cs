@@ -60,7 +60,7 @@ public partial class App : System.Windows.Application
         _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, showEventName);
         _showRegistration = ThreadPool.RegisterWaitForSingleObject(
             _showEvent,
-            (_, _) => Dispatcher.Invoke(ShowSettings),
+            (_, _) => _ = Dispatcher.BeginInvoke(ShowSettings),
             null,
             Timeout.Infinite,
             false);

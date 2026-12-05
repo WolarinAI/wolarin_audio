@@ -78,6 +78,8 @@ public sealed class VolumeGuardService : IDisposable
         private readonly AudioEndpointVolume _volume;
         private readonly float _targetScalar;
         private readonly bool _isExactLock;
+        private readonly object _disposeLock = new();
+        private volatile bool _disposed;
         private int _enforcing;
 
         public WatchedEndpoint(MMDevice device, float targetScalar, bool isExactLock)
@@ -91,13 +93,15 @@ public sealed class VolumeGuardService : IDisposable
 
         public void EnforceNow()
         {
-            try { Enforce(_volume.MasterVolumeLevelScalar); } catch { }
+            try { ScheduleEnforce(_volume.MasterVolumeLevelScalar); } catch { }
         }
 
-        private void OnVolumeChanged(AudioVolumeNotificationData data) => Enforce(data.MasterVolume);
+        // Never call SetMasterVolumeLevelScalar synchronously inside AUDIOSES OnVolumeNotification callback.
+        private void OnVolumeChanged(AudioVolumeNotificationData data) => ScheduleEnforce(data.MasterVolume);
 
-        private void Enforce(float current)
+        private void ScheduleEnforce(float current)
         {
+            if (_disposed) return;
             var needsFix = _isExactLock
                 ? Math.Abs(current - _targetScalar) > 0.015f
                 : current > _targetScalar + 0.008f;
@@ -105,21 +109,33 @@ public sealed class VolumeGuardService : IDisposable
             if (!needsFix) return;
             if (Interlocked.Exchange(ref _enforcing, 1) == 1) return;
 
-            try
+            ThreadPool.QueueUserWorkItem(_ =>
             {
-                _volume.MasterVolumeLevelScalar = _targetScalar;
-            }
-            catch { }
-            finally
-            {
-                Interlocked.Exchange(ref _enforcing, 0);
-            }
+                try
+                {
+                    lock (_disposeLock)
+                    {
+                        if (!_disposed)
+                            _volume.MasterVolumeLevelScalar = _targetScalar;
+                    }
+                }
+                catch { }
+                finally
+                {
+                    Interlocked.Exchange(ref _enforcing, 0);
+                }
+            });
         }
 
         public void Dispose()
         {
-            try { _volume.OnVolumeNotification -= OnVolumeChanged; } catch { }
-            try { _device.Dispose(); } catch { }
+            lock (_disposeLock)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                try { _volume.OnVolumeNotification -= OnVolumeChanged; } catch { }
+                try { _device.Dispose(); } catch { }
+            }
         }
     }
 }

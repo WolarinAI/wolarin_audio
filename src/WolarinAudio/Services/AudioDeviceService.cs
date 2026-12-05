@@ -14,6 +14,7 @@ public sealed class AudioDeviceService : IDisposable
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromSeconds(30);
     private string? _cachedVolDeviceId;
     private MMDevice? _cachedVolDevice;
+    private volatile bool _volCacheStale;
     private bool _disposed;
 
     public event Action<AudioDirection?>? DevicesChanged;
@@ -182,6 +183,12 @@ public sealed class AudioDeviceService : IDisposable
 
     private MMDevice? GetCachedVolumeDeviceLocked(string deviceId)
     {
+        if (_volCacheStale)
+        {
+            _volCacheStale = false;
+            ClearCachedVolumeDeviceLocked();
+        }
+
         if (_cachedVolDevice is not null &&
             string.Equals(_cachedVolDeviceId, deviceId, StringComparison.OrdinalIgnoreCase))
         {
@@ -374,33 +381,62 @@ public sealed class AudioDeviceService : IDisposable
                 _cache.Clear();
         }
 
+        _volCacheStale = true;
         lock (_volLock)
         {
+            _volCacheStale = false;
             ClearCachedVolumeDeviceLocked();
+        }
+    }
+
+    /// <summary>
+    /// Safe invalidation for IMMNotificationClient callbacks: NEVER calls COM Release/Dispose
+    /// or acquires _volLock on the MMDevApi callback thread (prevents MMDevApi <-> AUDIOSES AB-BA deadlock).
+    /// </summary>
+    private void MarkCacheStaleFromComCallback()
+    {
+        _volCacheStale = true;
+        lock (_cacheLock)
+        {
+            _cache.Clear();
         }
     }
 
     private void HandleDeviceStateChanged(string deviceId, DeviceState newState)
     {
         if (_disposed) return;
-        InvalidateCache();
-        DeviceStateChanged?.Invoke(deviceId, MapState(newState));
-        DevicesChanged?.Invoke(null);
+        MarkCacheStaleFromComCallback();
+        var mapped = MapState(newState);
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            if (_disposed) return;
+            DeviceStateChanged?.Invoke(deviceId, mapped);
+            DevicesChanged?.Invoke(null);
+        });
     }
 
     private void HandleDevicesTopologyChanged()
     {
         if (_disposed) return;
-        InvalidateCache();
-        DevicesChanged?.Invoke(null);
+        MarkCacheStaleFromComCallback();
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            if (_disposed) return;
+            DevicesChanged?.Invoke(null);
+        });
     }
 
     private void HandleDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
     {
         if (_disposed) return;
         if (role != Role.Multimedia) return;
+        MarkCacheStaleFromComCallback();
         var direction = flow == DataFlow.Capture ? AudioDirection.Input : AudioDirection.Output;
-        DefaultDeviceChanged?.Invoke(direction, defaultDeviceId);
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            if (_disposed) return;
+            DefaultDeviceChanged?.Invoke(direction, defaultDeviceId);
+        });
     }
 
     private static DeviceConnectionState MapState(DeviceState state) => state switch

@@ -105,4 +105,5 @@ jobs:
             --sellerId "$env:SELLER_ID" `
             --clientId "$env:CLIENT_ID" `
             --clientSecret "$env:CLIENT_SECRET"
-          msstore publish "src\WolarinAudio" --inputDirectory "dist" --appId "9NKCRN1V0TMG" --uploadTimeout 300 -v
+          $msixPath = (Resolve-Path "dist\WolarinAudio-${{ steps.ver.outputs.version }}-win-x64.msix").Path
+          msstore publish "$msixPath" --appId "9NKCRN1V0TMG" --uploadTimeout 300 -v

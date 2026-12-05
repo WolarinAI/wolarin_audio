@@ -105,4 +105,4 @@ jobs:
             --sellerId "$env:SELLER_ID" `
             --clientId "$env:CLIENT_ID" `
             --clientSecret "$env:CLIENT_SECRET"
-          msstore publish . --inputFile "dist\WolarinAudio-${{ steps.ver.outputs.version }}-win-x64.msix" --appId "9NKCRN1V0TMG"
+          msstore publish "src\WolarinAudio" --inputDirectory "dist" --appId "9NKCRN1V0TMG" --uploadTimeout 300 -v

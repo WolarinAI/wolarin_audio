@@ -79,6 +79,10 @@ public partial class App : System.Windows.Application
             _settings.ShowOutputIcon = false;
             _settings.ShowInputIcon = false;
             _settings.CheckUpdatesOnStartup = false;
+
+            var qaLangArg = e.Args.FirstOrDefault(x => x.StartsWith("--qa-lang=", StringComparison.OrdinalIgnoreCase));
+            if (qaLangArg is not null)
+                _settings.Language = AppLocalization.NormalizeLanguage(qaLangArg["--qa-lang=".Length..].Trim('"'));
         }
 
         AppLocalization.Apply(_settings.Language);
@@ -237,17 +241,66 @@ public partial class App : System.Windows.Application
         Directory.CreateDirectory(outDir);
         if (_window is null || _tray is null || _osd is null || _settings is null) return;
 
-        // Seed transient in-memory demo profiles ONLY for QA visual preview if user hasn't created any yet (never saved to disk)
+        static string EnglishizeDeviceName(string raw) =>
+            (raw ?? "")
+                .Replace("Динамики", "Speakers", StringComparison.OrdinalIgnoreCase)
+                .Replace("Наушники", "Headphones", StringComparison.OrdinalIgnoreCase)
+                .Replace("Головной телефон", "Headset", StringComparison.OrdinalIgnoreCase)
+                .Replace("Микрофон", "Microphone", StringComparison.OrdinalIgnoreCase)
+                .Replace("Линейный вход", "Line In", StringComparison.OrdinalIgnoreCase)
+                .Replace(" Ayturgan", "", StringComparison.OrdinalIgnoreCase)
+                .Trim();
+
+        // Seed transient in-memory English aliases & demo profiles ONLY for QA visual preview (never saved to disk)
+        var isRu = string.Equals(AppLocalization.CurrentLanguage, "ru", StringComparison.OrdinalIgnoreCase);
+        if (!isRu)
+        {
+            _window.RefreshDevices(forceRefresh: true);
+            foreach (var pref in _settings.OutputDevices.Concat(_settings.InputDevices))
+            {
+                var src = string.IsNullOrWhiteSpace(pref.Alias) ? pref.Name : pref.Alias;
+                var eng = EnglishizeDeviceName(src);
+                if (!string.Equals(eng, pref.Name, StringComparison.Ordinal))
+                    pref.Alias = eng;
+            }
+            foreach (var row in _window.OutputRows.Concat(_window.InputRows))
+            {
+                var src = string.IsNullOrWhiteSpace(row.Alias) ? row.Name : row.Alias;
+                var eng = EnglishizeDeviceName(src);
+                if (!string.Equals(eng, row.Name, StringComparison.Ordinal))
+                {
+                    row.Name = eng;
+                    row.Alias = "";
+                    var list = row.Direction == AudioDirection.Output ? _settings.OutputDevices : _settings.InputDevices;
+                    var existing = list.FirstOrDefault(x => string.Equals(x.Id, row.Id, StringComparison.OrdinalIgnoreCase));
+                    if (existing is not null)
+                        existing.Alias = eng;
+                    else
+                        list.Add(new DevicePreference { Id = row.Id, Name = eng, Alias = eng, Enabled = row.Enabled, ColorHex = row.ColorHex, IconGlyph = row.IconGlyph });
+                }
+            }
+            _window.RefreshDevices(forceRefresh: false);
+            _window.RefreshLocalization();
+            _tray.ApplySettings(_settings);
+        }
+
         var seededProfiles = false;
         if (_settings.Profiles.Count == 0)
         {
             seededProfiles = true;
             _window.RefreshDevices(forceRefresh: true);
+            if (!isRu)
+            {
+                foreach (var pref in _settings.OutputDevices.Concat(_settings.InputDevices))
+                {
+                    var src = string.IsNullOrWhiteSpace(pref.Alias) ? pref.Name : pref.Alias;
+                    pref.Alias = EnglishizeDeviceName(src);
+                }
+            }
             var activeOutRow = _window.OutputRows.FirstOrDefault(x => x.IsDefault) ?? _window.OutputRows.FirstOrDefault();
             var altOutRow = _window.OutputRows.FirstOrDefault(x => !ReferenceEquals(x, activeOutRow)) ?? activeOutRow;
             var activeInRow = _window.InputRows.FirstOrDefault(x => x.IsDefault) ?? _window.InputRows.FirstOrDefault();
 
-            var isRu = string.Equals(AppLocalization.CurrentLanguage, "ru", StringComparison.OrdinalIgnoreCase);
             _settings.Profiles.Add(new AudioProfile
             {
                 Id = "qa-gaming",
@@ -275,9 +328,22 @@ public partial class App : System.Windows.Application
             });
         }
 
+        void ApplyQaEnglishDeviceNames()
+        {
+            if (isRu) return;
+            foreach (var row in _window.OutputRows.Concat(_window.InputRows))
+            {
+                var eng = EnglishizeDeviceName(string.IsNullOrWhiteSpace(row.Alias) ? row.Name : row.Alias);
+                row.Name = eng;
+                row.Alias = "";
+            }
+            _window.RefreshLocalization();
+        }
+
         // 1. Wolarin Dark — Outputs tab
         ThemeManager.Apply("dark", "dark", _window, _tray.FlyoutWindow);
         ShowSettings();
+        ApplyQaEnglishDeviceNames();
         _window.SelectNavTab(0);
         await Task.Delay(350);
         CaptureVisual(_window, Path.Combine(outDir, "wolarin-outputs.png"), lightBg: false);
@@ -294,6 +360,7 @@ public partial class App : System.Windows.Application
 
         // 4. Aurora theme preview
         ThemeManager.Apply("aurora", "aurora", _window, _tray.FlyoutWindow);
+        ApplyQaEnglishDeviceNames();
         _window.SelectNavTab(0);
         await Task.Delay(260);
         CaptureVisual(_window, Path.Combine(outDir, "wolarin-aurora.png"), lightBg: false);

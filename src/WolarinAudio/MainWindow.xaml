@@ -112,7 +112,7 @@
                             <Border Background="{DynamicResource ChipBgBrush}" BorderBrush="{DynamicResource ChipBorderBrush}"
                                     BorderThickness="1" CornerRadius="10" Padding="9,2" Margin="0,0,6,2"
                                     Visibility="{Binding AutoSwitchOnConnect, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="⚡ Авто" FontSize="11" FontWeight="Bold"
+                                <TextBlock Text="{DynamicResource StrAutoBadge}" FontSize="11" FontWeight="Bold"
                                            Foreground="{DynamicResource ChipTextBrush}" />
                             </Border>
 
@@ -553,8 +553,8 @@
 
                                     <TextBlock Text="{DynamicResource StrLanguage}" VerticalAlignment="Center" Margin="0,7" Foreground="{DynamicResource MutedBrush}" />
                                     <ComboBox x:Name="LanguageComboBox" Grid.Column="1" Margin="0,4" SelectionChanged="LanguageSelectionChanged">
-                                        <ComboBoxItem Tag="ru" Content="{DynamicResource StrRussian}" />
                                         <ComboBoxItem Tag="en" Content="{DynamicResource StrEnglish}" />
+                                        <ComboBoxItem Tag="ru" Content="{DynamicResource StrRussian}" />
                                     </ComboBox>
 
                                     <TextBlock Grid.Row="1" Text="{DynamicResource StrTheme}" VerticalAlignment="Center" Margin="0,7" Foreground="{DynamicResource MutedBrush}" />

@@ -93,7 +93,7 @@ public sealed class AudioProfile
 
 public sealed class AppSettings
 {
-    public string Language { get; set; } = "ru";
+    public string Language { get; set; } = Services.Localization.DetectDefaultLanguage();
     public string Theme { get; set; } = "dark";
     public string PreferredDarkTheme { get; set; } = "dark";
     public bool StartMinimized { get; set; }

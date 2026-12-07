@@ -10,7 +10,7 @@
   <Identity
     Name="Wolarin.WolarinAudio"
     Publisher="CN=740BA955-C519-4DF2-8B30-B11122D04963"
-    Version="1.1.2.0"
+    Version="1.1.3.0"
     ProcessorArchitecture="x64" />
 
   <Properties>

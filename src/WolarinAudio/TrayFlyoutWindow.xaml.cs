@@ -126,6 +126,8 @@ public partial class TrayFlyoutWindow : Window
     public void RefreshIfVisible()
     {
         if (!IsVisible) return;
+        // Never rebuild sliders out from under the user's pointer mid-drag
+        if (Mouse.Captured is System.Windows.Controls.Slider) return;
         RefreshContent(forceRefresh: false);
         UpdateLayout();
         PositionNearAnchor();
@@ -326,10 +328,11 @@ public partial class TrayFlyoutWindow : Window
     {
         if (_updatingSessions || !IsLoaded) return;
         if ((sender as FrameworkElement)?.DataContext is not AppAudioSessionRow row) return;
-        var pct = (int)Math.Round(e.NewValue);
+        var pct = Math.Clamp((int)Math.Round(e.NewValue), 0, 100);
+        if (row.VolumePercent == pct && !row.IsMuted) return;
         row.VolumePercent = pct;
         if (pct > 0 && row.IsMuted) row.IsMuted = false;
-        _sessions.SetSessionVolume(row.SessionKey, pct / 100f);
+        _sessions.QueueSessionVolume(row.SessionKey, pct / 100f);
     }
 
     private void AppSessionMuteClick(object sender, RoutedEventArgs e)
@@ -341,7 +344,7 @@ public partial class TrayFlyoutWindow : Window
     private void VolumeSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_updatingVolume || !IsLoaded) return;
-        var pct = (int)Math.Round(e.NewValue);
+        var pct = Math.Clamp((int)Math.Round(e.NewValue), 0, 100);
         VolumePercentText.Text = $"{pct}%";
         _setVolume(_direction, _activeDeviceId, pct / 100f);
     }
@@ -354,11 +357,37 @@ public partial class TrayFlyoutWindow : Window
 
     private void WindowPreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (!VolumeSlider.IsEnabled) return;
         var step = Math.Clamp(_settingsProvider().VolumeStepPercent, 1, 20);
         var delta = e.Delta > 0 ? step : -step;
+
+        // If cursor is over an app-mixer slider, adjust that specific app's volume smoothly
+        if (FindAncestorSlider(e.OriginalSource as DependencyObject) is { DataContext: AppAudioSessionRow appRow } appSlider)
+        {
+            var next = Math.Clamp(appRow.VolumePercent + delta, 0, 100);
+            if (next != appRow.VolumePercent || (next > 0 && appRow.IsMuted))
+            {
+                appRow.VolumePercent = next;
+                if (next > 0 && appRow.IsMuted) appRow.IsMuted = false;
+                appSlider.SetCurrentValue(System.Windows.Controls.Primitives.RangeBase.ValueProperty, (double)next);
+                _sessions.QueueSessionVolume(appRow.SessionKey, next / 100f);
+            }
+            e.Handled = true;
+            return;
+        }
+
+        if (!VolumeSlider.IsEnabled) return;
         VolumeSlider.Value = Math.Clamp(VolumeSlider.Value + delta, 0, 100);
         e.Handled = true;
+    }
+
+    private static System.Windows.Controls.Slider? FindAncestorSlider(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (node is System.Windows.Controls.Slider slider) return slider;
+            node = VisualTreeHelper.GetParent(node);
+        }
+        return null;
     }
 
     private void RefreshClick(object sender, RoutedEventArgs e)

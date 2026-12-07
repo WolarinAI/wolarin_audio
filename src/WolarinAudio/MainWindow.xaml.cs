@@ -297,7 +297,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _settings.Language = SelectedTag(LanguageComboBox, "ru");
+        _settings.Language = SelectedTag(LanguageComboBox, "en");
         _settings.Theme = SelectedTag(ThemeComboBox, "dark");
         _settings.PreferredDarkTheme = SelectedTag(PreferredDarkThemeComboBox, "dark");
         _settings.TrayIconStyle = SelectedTag(IconStyleComboBox, nameof(TrayIconStyle.WolarinGlass));
@@ -381,7 +381,7 @@ public partial class MainWindow : Window
     private void LanguageSelectionChanged(object sender, WpfControls.SelectionChangedEventArgs e)
     {
         if (_initializing) return;
-        AppLocalization.Apply(SelectedTag(LanguageComboBox, "ru"));
+        AppLocalization.Apply(SelectedTag(LanguageComboBox, "en"));
         RefreshLocalization();
         SaveStatusText.Text = AppLocalization.T("PreviewChanged");
     }

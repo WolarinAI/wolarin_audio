@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace WolarinAudio.Services;
 
 public static class Localization
@@ -114,6 +116,7 @@ public static class Localization
         ["AutoProfileRestored"] = "Профиль завершён",
         ["AutoSwitched"] = "Автоподключение",
         ["AutoFallback"] = "Возврат аудио",
+        ["AutoBadge"] = "⚡ Авто",
         ["OutputLabel"] = "аудиовыход",
         ["InputLabel"] = "микрофон",
         ["MicMuteLabel"] = "Mute микрофона",
@@ -281,6 +284,7 @@ public static class Localization
         ["AutoProfileRestored"] = "Profile Restored",
         ["AutoSwitched"] = "Auto-Connected",
         ["AutoFallback"] = "Audio Restored",
+        ["AutoBadge"] = "⚡ Auto",
         ["OutputLabel"] = "audio output",
         ["InputLabel"] = "microphone",
         ["MicMuteLabel"] = "mic mute",
@@ -336,11 +340,31 @@ public static class Localization
         ["GlyphHeadset"] = "Headset"
     };
 
-    public static string CurrentLanguage { get; private set; } = "ru";
+    public static string CurrentLanguage { get; private set; } = DetectDefaultLanguage();
+
+    public static string DetectDefaultLanguage()
+    {
+        try
+        {
+            var iso = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            return string.Equals(iso, "ru", StringComparison.OrdinalIgnoreCase) ? "ru" : "en";
+        }
+        catch
+        {
+            return "en";
+        }
+    }
+
+    public static string NormalizeLanguage(string? language)
+    {
+        if (string.IsNullOrWhiteSpace(language))
+            return DetectDefaultLanguage();
+        return string.Equals(language.Trim(), "ru", StringComparison.OrdinalIgnoreCase) ? "ru" : "en";
+    }
 
     public static void Apply(string? language)
     {
-        CurrentLanguage = string.Equals(language, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "ru";
+        CurrentLanguage = NormalizeLanguage(language);
         var values = CurrentLanguage == "en" ? EnglishMap : Russian;
         if (System.Windows.Application.Current is null) return;
         foreach (var (key, value) in values)

@@ -247,10 +247,11 @@ public partial class App : System.Windows.Application
             var altOutRow = _window.OutputRows.FirstOrDefault(x => !ReferenceEquals(x, activeOutRow)) ?? activeOutRow;
             var activeInRow = _window.InputRows.FirstOrDefault(x => x.IsDefault) ?? _window.InputRows.FirstOrDefault();
 
+            var isRu = string.Equals(AppLocalization.CurrentLanguage, "ru", StringComparison.OrdinalIgnoreCase);
             _settings.Profiles.Add(new AudioProfile
             {
                 Id = "qa-gaming",
-                Name = "Игры",
+                Name = isRu ? "Игры" : "Gaming",
                 ColorHex = "#8B78FF",
                 OutputDeviceId = activeOutRow?.Id,
                 OutputVolumePercent = 75,
@@ -264,7 +265,7 @@ public partial class App : System.Windows.Application
             _settings.Profiles.Add(new AudioProfile
             {
                 Id = "qa-cinema",
-                Name = "Кино и музыка",
+                Name = isRu ? "Кино и музыка" : "Movies & Music",
                 ColorHex = "#5BE3C2",
                 OutputDeviceId = altOutRow?.Id,
                 OutputVolumePercent = 55,
@@ -311,7 +312,7 @@ public partial class App : System.Windows.Application
         var activeOut = _window.OutputRows.FirstOrDefault(x => x.IsDefault);
         _osd.ShowToast(
             AppLocalization.T("OutputSwitched"),
-            activeOut?.DisplayName ?? "Наушники (Redmi Buds 6)",
+            activeOut?.DisplayName ?? "Headphones (Redmi Buds 6)",
             activeOut?.ResolvedGlyph ?? DeviceGlyph.Earbuds,
             activeOut?.ColorHex ?? "#8B78FF",
             68,

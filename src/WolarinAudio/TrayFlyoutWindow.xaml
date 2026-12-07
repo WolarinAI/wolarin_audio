@@ -270,7 +270,8 @@
                                 <ItemsControl x:Name="AppSessionsList">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Grid Margin="0,0,0,7" Opacity="{Binding MuteOpacity}">
+                                            <Grid Margin="0,0,0,5" Opacity="{Binding MuteOpacity}"
+                                                  Background="Transparent">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="*" />
@@ -300,16 +301,16 @@
 
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding DisplayName}" FontSize="11.5" FontWeight="SemiBold"
-                                                               TextTrimming="CharacterEllipsis" Margin="1,0,0,3" />
+                                                               TextTrimming="CharacterEllipsis" Margin="1,0,0,0" />
                                                     <Slider Minimum="0" Maximum="100"
-                                                            Value="{Binding VolumePercent, Mode=TwoWay}"
+                                                            Value="{Binding VolumePercent, Mode=OneWay}"
                                                             Style="{StaticResource WolarinMiniSlider}"
                                                             ValueChanged="AppSessionVolumeChanged" />
                                                 </StackPanel>
 
                                                 <TextBlock Grid.Column="2" Text="{Binding VolumeText}" FontSize="11" FontWeight="Bold"
                                                            Foreground="{DynamicResource MutedBrush}"
-                                                           HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4,0,0,2" />
+                                                           HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4,0,0,5" />
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>

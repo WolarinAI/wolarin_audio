@@ -46,6 +46,7 @@ public sealed class SettingsStore
                 var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path), JsonOptions) ?? new AppSettings();
                 loaded.OutputDevices ??= [];
                 loaded.InputDevices ??= [];
+                loaded.Language = Localization.NormalizeLanguage(loaded.Language);
                 if (string.Equals(loaded.TrayIconStyle, "GlassSquircle", StringComparison.OrdinalIgnoreCase))
                     loaded.TrayIconStyle = nameof(TrayIconStyle.WolarinGlass);
                 return loaded;

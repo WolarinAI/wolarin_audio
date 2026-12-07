@@ -1,6 +1,7 @@
 <Application x:Class="WolarinAudio.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:svc="clr-namespace:WolarinAudio.Services"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
@@ -433,101 +434,120 @@
             </Setter>
         </Style>
 
-        <!-- Seamless Spatial Glass Volume Slider -->
+        <!-- Seamless Spatial Glass Volume Slider (full-bar click & smooth drag) -->
         <Style x:Key="WolarinVolumeSlider" TargetType="Slider">
-            <Setter Property="Height" Value="26" />
+            <Setter Property="Height" Value="30" />
             <Setter Property="Minimum" Value="0" />
             <Setter Property="Maximum" Value="100" />
             <Setter Property="IsMoveToPointEnabled" Value="True" />
+            <Setter Property="svc:WolarinSliderBehavior.EnableDirectDrag" Value="True" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
-                        <Border CornerRadius="13" Background="{DynamicResource SliderTrackBrush}"
-                                BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
-                                ClipToBounds="True">
-                            <Track x:Name="PART_Track">
-                                <Track.DecreaseRepeatButton>
-                                    <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
-                                        <RepeatButton.Template>
-                                            <ControlTemplate TargetType="RepeatButton">
-                                                <Border Background="{DynamicResource SliderFillBrush}"
-                                                        CornerRadius="12,0,0,12" />
-                                            </ControlTemplate>
-                                        </RepeatButton.Template>
-                                    </RepeatButton>
-                                </Track.DecreaseRepeatButton>
-                                <Track.Thumb>
-                                    <Thumb Width="14" Height="24" Focusable="False">
-                                        <Thumb.Template>
-                                            <ControlTemplate TargetType="Thumb">
-                                                <Border Background="{DynamicResource SliderFillBrush}"
-                                                        CornerRadius="0,12,12,0" Margin="-2,0,0,0" />
-                                            </ControlTemplate>
-                                        </Thumb.Template>
-                                    </Thumb>
-                                </Track.Thumb>
-                                <Track.IncreaseRepeatButton>
-                                    <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
-                                        <RepeatButton.Template>
-                                            <ControlTemplate TargetType="RepeatButton">
-                                                <Border Background="Transparent" />
-                                            </ControlTemplate>
-                                        </RepeatButton.Template>
-                                    </RepeatButton>
-                                </Track.IncreaseRepeatButton>
-                            </Track>
-                        </Border>
+                        <!-- Generous transparent hit-zone around the 24px visual glass bar -->
+                        <Grid Background="Transparent" VerticalAlignment="Center" Height="{TemplateBinding Height}">
+                            <Border x:Name="TrackBorder" Height="24" VerticalAlignment="Center"
+                                    CornerRadius="12" Background="{DynamicResource SliderTrackBrush}"
+                                    BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                                    ClipToBounds="True">
+                                <Track x:Name="PART_Track">
+                                    <Track.DecreaseRepeatButton>
+                                        <RepeatButton Focusable="False" IsHitTestVisible="False">
+                                            <RepeatButton.Template>
+                                                <ControlTemplate TargetType="RepeatButton">
+                                                    <Border Background="{DynamicResource SliderFillBrush}"
+                                                            CornerRadius="11,0,0,11" />
+                                                </ControlTemplate>
+                                            </RepeatButton.Template>
+                                        </RepeatButton>
+                                    </Track.DecreaseRepeatButton>
+                                    <Track.Thumb>
+                                        <Thumb Width="14" Height="22" Focusable="False" IsHitTestVisible="False">
+                                            <Thumb.Template>
+                                                <ControlTemplate TargetType="Thumb">
+                                                    <Border Background="{DynamicResource SliderFillBrush}"
+                                                            CornerRadius="0,11,11,0" Margin="-2,0,0,0" />
+                                                </ControlTemplate>
+                                            </Thumb.Template>
+                                        </Thumb>
+                                    </Track.Thumb>
+                                    <Track.IncreaseRepeatButton>
+                                        <RepeatButton Focusable="False" IsHitTestVisible="False">
+                                            <RepeatButton.Template>
+                                                <ControlTemplate TargetType="RepeatButton">
+                                                    <Border Background="Transparent" />
+                                                </ControlTemplate>
+                                            </RepeatButton.Template>
+                                        </RepeatButton>
+                                    </Track.IncreaseRepeatButton>
+                                </Track>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="TrackBorder" Property="BorderBrush" Value="{DynamicResource CardBorderStrongBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
 
-        <!-- Compact Glass Mini Slider for Per-App Volume Mixer -->
+        <!-- Compact Glass Mini Slider for Per-App Volume Mixer (generous 24px hit area, crisp 14px capsule) -->
         <Style x:Key="WolarinMiniSlider" TargetType="Slider">
-            <Setter Property="Height" Value="16" />
+            <Setter Property="Height" Value="24" />
             <Setter Property="Minimum" Value="0" />
             <Setter Property="Maximum" Value="100" />
             <Setter Property="IsMoveToPointEnabled" Value="True" />
+            <Setter Property="svc:WolarinSliderBehavior.EnableDirectDrag" Value="True" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
-                        <Border CornerRadius="8" Background="{DynamicResource SliderTrackBrush}"
-                                BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
-                                ClipToBounds="True">
-                            <Track x:Name="PART_Track">
-                                <Track.DecreaseRepeatButton>
-                                    <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
-                                        <RepeatButton.Template>
-                                            <ControlTemplate TargetType="RepeatButton">
-                                                <Border Background="{DynamicResource SliderFillBrush}"
-                                                        CornerRadius="7,0,0,7" />
-                                            </ControlTemplate>
-                                        </RepeatButton.Template>
-                                    </RepeatButton>
-                                </Track.DecreaseRepeatButton>
-                                <Track.Thumb>
-                                    <Thumb Width="10" Height="14" Focusable="False">
-                                        <Thumb.Template>
-                                            <ControlTemplate TargetType="Thumb">
-                                                <Border Background="{DynamicResource SliderFillBrush}"
-                                                        CornerRadius="0,7,7,0" Margin="-2,0,0,0" />
-                                            </ControlTemplate>
-                                        </Thumb.Template>
-                                    </Thumb>
-                                </Track.Thumb>
-                                <Track.IncreaseRepeatButton>
-                                    <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
-                                        <RepeatButton.Template>
-                                            <ControlTemplate TargetType="RepeatButton">
-                                                <Border Background="Transparent" />
-                                            </ControlTemplate>
-                                        </RepeatButton.Template>
-                                    </RepeatButton>
-                                </Track.IncreaseRepeatButton>
-                            </Track>
-                        </Border>
+                        <Grid Background="Transparent" VerticalAlignment="Center" Height="{TemplateBinding Height}">
+                            <Border x:Name="TrackBorder" Height="14" VerticalAlignment="Center"
+                                    CornerRadius="7" Background="{DynamicResource SliderTrackBrush}"
+                                    BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                                    ClipToBounds="True">
+                                <Track x:Name="PART_Track">
+                                    <Track.DecreaseRepeatButton>
+                                        <RepeatButton Focusable="False" IsHitTestVisible="False">
+                                            <RepeatButton.Template>
+                                                <ControlTemplate TargetType="RepeatButton">
+                                                    <Border Background="{DynamicResource SliderFillBrush}"
+                                                            CornerRadius="6,0,0,6" />
+                                                </ControlTemplate>
+                                            </RepeatButton.Template>
+                                        </RepeatButton>
+                                    </Track.DecreaseRepeatButton>
+                                    <Track.Thumb>
+                                        <Thumb Width="10" Height="12" Focusable="False" IsHitTestVisible="False">
+                                            <Thumb.Template>
+                                                <ControlTemplate TargetType="Thumb">
+                                                    <Border Background="{DynamicResource SliderFillBrush}"
+                                                            CornerRadius="0,6,6,0" Margin="-2,0,0,0" />
+                                                </ControlTemplate>
+                                            </Thumb.Template>
+                                        </Thumb>
+                                    </Track.Thumb>
+                                    <Track.IncreaseRepeatButton>
+                                        <RepeatButton Focusable="False" IsHitTestVisible="False">
+                                            <RepeatButton.Template>
+                                                <ControlTemplate TargetType="RepeatButton">
+                                                    <Border Background="Transparent" />
+                                                </ControlTemplate>
+                                            </RepeatButton.Template>
+                                        </RepeatButton>
+                                    </Track.IncreaseRepeatButton>
+                                </Track>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="TrackBorder" Property="BorderBrush" Value="{DynamicResource CardBorderStrongBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>

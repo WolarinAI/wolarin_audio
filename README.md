@@ -70,6 +70,20 @@
 
 ## Download & Install / Установка
 
+### Microsoft Store / WinGet (Recommended)
+
+- **Microsoft Store:** [Wolarin Audio on Microsoft Store](https://apps.microsoft.com/detail/9NKCRN1V0TMG)
+- **WinGet (via Microsoft Store):**
+  ```powershell
+  winget install 9NKCRN1V0TMG
+  ```
+- **WinGet (`microsoft/winget-pkgs`):**
+  ```powershell
+  winget install Wolarin.WolarinAudio
+  ```
+
+### GitHub Releases (Standalone)
+
 1. Go to [**Releases**](https://github.com/WolarinAI/wolarin_audio/releases).
 2. Download either:
    - **`WolarinAudioSetup-x64.exe`** — standard per-user Windows installer (no admin required), or
